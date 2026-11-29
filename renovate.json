@@ -1,9 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "npm/pnpm updates only. Dependabot keeps GitHub Actions and Docker; it cannot update npm here because it does not support the pinned Node 26.",
-  "extends": ["config:recommended"],
-  "enabledManagers": ["npm"],
-  "schedule": ["before 6am on monday"],
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "npm"
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
   "timezone": "Europe/Berlin",
   "prConcurrentLimit": 5,
   "semanticCommits": "enabled",
@@ -11,25 +17,58 @@
   "semanticCommitScope": "deps",
   "packageRules": [
     {
+      "description": "chord and pi-durable are what this package exists for: a release opens its own PR at once (no weekly schedule), both moved together, with the peer range bumped, so CI runs the conformance suite against it the same day.",
+      "matchPackageNames": [
+        "@earendil-works/chord",
+        "@earendil-works/pi-durable"
+      ],
+      "groupName": "upstream chord and pi-durable",
+      "schedule": [
+        "at any time"
+      ],
+      "rangeStrategy": "bump",
+      "labels": [
+        "upstream"
+      ],
+      "prPriority": 10
+    },
+    {
       "description": "Grouped like the former Dependabot npm entry: every non-major update in one PR per dependency type.",
-      "matchDepTypes": ["devDependencies"],
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "groupName": "dev dependencies"
     },
     {
-      "matchDepTypes": ["dependencies"],
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchDepTypes": [
+        "dependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "groupName": "production dependencies"
     },
     {
       "description": "Node types follow the pinned runtime major (.node-version, devEngines); that moves by hand.",
-      "matchPackageNames": ["@types/node"],
-      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "@types/node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "enabled": false
     },
     {
       "description": "Node and pnpm in devEngines/packageManager are pinned together and move by hand.",
-      "matchPackageNames": ["node", "pnpm"],
+      "matchPackageNames": [
+        "node",
+        "pnpm"
+      ],
       "enabled": false
     }
   ]
