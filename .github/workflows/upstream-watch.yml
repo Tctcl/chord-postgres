@@ -19,6 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # npm refuses to run in this checkout on the runner's default Node: package.json pins the runtime in devEngines.
+      - name: Enable Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
       - name: Compare with npm and open or update the issue
         env:
           GH_TOKEN: ${{ github.token }}
