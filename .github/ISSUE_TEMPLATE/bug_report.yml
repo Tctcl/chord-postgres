@@ -1,0 +1,59 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security problems here — read [SECURITY.md](../blob/main/SECURITY.md) first.
+
+        A wrong result rather than an error usually means the SQL dialect layer mis-translated a statement. Please
+        include the SQL from the error message when there is one, and the `chord`/`pi-durable` versions.
+
+  - type: dropdown
+    id: entry-point
+    attributes:
+      label: What is affected
+      options:
+        - postgresDatabase (the chord SqliteDatabase adapter)
+        - postgresBackend / openPostgresStore
+        - postgresStorage (pi-durable)
+        - the SQL dialect layer (a construct in docs/dialect.md)
+        - migrations / schema guard
+        - documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The actual behaviour, including the full error output.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest script or code that shows it.
+      render: ts
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: chord-postgres, @earendil-works/chord, @earendil-works/pi-durable, Node, and the Postgres server.
+      placeholder: chord-postgres 0.1.0, chord 1.7.0, pi-durable 1.7.0, Node 26.13.1, Postgres 18
+    validations:
+      required: true

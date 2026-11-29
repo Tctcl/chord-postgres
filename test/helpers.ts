@@ -1,0 +1,47 @@
+/**
+ * Shared wiring for the Postgres-backed suites.
+ *
+ * Every test file gets its own Postgres schema (`c_<random>`), dropped when the file is done, so the suites can share
+ * one database with anything else on the server and leave nothing behind. `DATABASE_URL` points the suites at a
+ * server; without it they run against the local convention below.
+ */
+import { randomBytes } from 'node:crypto'
+
+import { Pool } from 'pg'
+
+/** Where the suites run when `DATABASE_URL` is not set: the disposable container this package is developed against. */
+export const DEFAULT_DATABASE_URL = 'postgres://test:test@127.0.0.1:55501/tlabs_test'
+
+/** The connection string the suites use. */
+export function databaseUrl(): string {
+  return process.env['DATABASE_URL'] ?? DEFAULT_DATABASE_URL
+}
+
+/** A schema name nothing else uses: short, lowercase and a plain identifier, so it needs no quoting issues. */
+export function uniqueSchema(prefix = 'c'): string {
+  return `${prefix}_${randomBytes(6).toString('hex')}`
+}
+
+/** Drops a schema and everything in it. Silent when it is already gone. */
+export async function dropSchema(schema: string): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl(), max: 1 })
+  try {
+    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+  } finally {
+    await pool.end()
+  }
+}
+
+/** Runs one statement on its own connection, outside any adapter: for assertions about the database itself. */
+export async function rawQuery<T extends Record<string, unknown>>(
+  sql: string,
+  params: readonly unknown[] = [],
+): Promise<T[]> {
+  const pool = new Pool({ connectionString: databaseUrl(), max: 1 })
+  try {
+    const result = await pool.query(sql, [...params])
+    return result.rows as T[]
+  } finally {
+    await pool.end()
+  }
+}

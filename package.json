@@ -1,0 +1,102 @@
+{
+  "name": "chord-postgres",
+  "version": "0.1.0",
+  "description": "PostgreSQL backend for chord's store: run chord apps and pi-durable on Postgres.",
+  "keywords": [
+    "chord",
+    "pi-durable",
+    "postgres",
+    "postgresql",
+    "durable",
+    "store"
+  ],
+  "license": "MIT",
+  "author": "Luke Hohlin (tctcl)",
+  "homepage": "https://github.com/Tctcl/chord-postgres#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tctcl/chord-postgres.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Tctcl/chord-postgres/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pi-durable": {
+      "types": "./dist/pi-durable.d.ts",
+      "import": "./dist/pi-durable.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepare": "husky",
+    "smoke": "node scripts/package-smoke.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/chord": "~1.7.0",
+    "@earendil-works/pi-durable": "~1.7.0"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-durable": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
+    "husky": "^9.1.7",
+    "oxlint": "^1.90.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.16.1"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "error"
+    }
+  },
+  "packageManager": "pnpm@12.16.1",
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "protobufjs"
+    ]
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

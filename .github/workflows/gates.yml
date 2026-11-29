@@ -1,0 +1,81 @@
+name: gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Every Postgres-backed suite creates its own schema and drops it again, so the files can share one disposable
+    # server. Without this service the suites would have nothing to run against: they are the whole point of the
+    # package, so they never skip.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: chord_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d chord_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://test:test@localhost:5432/chord_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Enable Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # The published artefact is what users install, so it is what gets smoke-tested: `npm pack`, install the tarball
+      # in an empty project, and commit one pi-durable entry through it.
+      - name: Package smoke test
+        run: pnpm smoke
+
+      - name: Keep the smoke project's logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: smoke
+          path: .scratch/smoke
+          retention-days: 3

@@ -1,0 +1,13 @@
+version: 2
+
+updates:
+  # npm/pnpm updates come from Renovate (renovate.json): Dependabot's updater
+  # does not support the pinned Node 26 and fails with tool_version_not_supported.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci

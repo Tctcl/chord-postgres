@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a capability, a construct to support, or a release of chord to port to
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This package follows chord's store, not the other way round: a new capability usually starts there. Say which
+        chord release needs it.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The API or behaviour you have in mind, if you have one.
+    validations:
+      required: false
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: chord-postgres 0.1.0, chord 1.7.0, Postgres 18
+    validations:
+      required: false
