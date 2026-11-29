@@ -42,6 +42,8 @@ jobs:
       # Provenance. npm attests the build with this token, so the published tarball is traceable to this workflow. Without
       # it, publishing falls back to NPM_TOKEN, which has no attestation.
       id-token: write
+    # `env` is where the secret is mapped once, so the publish steps' `if` conditions can read it: the `secrets` context
+    # is not available in a step's `if`.
     env:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
@@ -75,5 +77,3 @@ jobs:
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
-        # `env.NPM_TOKEN` is the secret mapped once at the job level, so the conditions above can read it: the `secrets`
-        # context is not available in a step's `if`.

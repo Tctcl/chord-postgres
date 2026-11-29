@@ -68,14 +68,7 @@ jobs:
         run: pnpm build
 
       # The published artefact is what users install, so it is what gets smoke-tested: `npm pack`, install the tarball
-      # in an empty project, and commit one pi-durable entry through it.
+      # in an empty project, and commit one pi-durable entry through it. The scratch project lives in the runner's temp
+      # directory, so its output is the job log.
       - name: Package smoke test
         run: pnpm smoke
-
-      - name: Keep the smoke project's logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: smoke
-          path: .scratch/smoke
-          retention-days: 3

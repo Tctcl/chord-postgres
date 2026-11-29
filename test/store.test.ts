@@ -209,6 +209,17 @@ describe('declared tables', () => {
     expect(first.map((row) => row['id'])).toEqual([1, 2, 100])
   })
 
+  it('pages with a row-value comparison', async () => {
+    // chord's page-after-a-cursor statement: `WHERE (order…) > (?, ?)`, which Postgres supports and which decides the
+    // parameter types from the row on the left.
+    const order = query(Item).orderBy((t) => t.id).order
+    const page = await store.read(async (executor) => {
+      const statement = item.sql.select(undefined, order, [2], 10)
+      return await executor.all<{ id: number }>(statement.sql, ...statement.params)
+    }, context)
+    expect(page.map((row) => row.id)).toEqual([100, 101, 102, 103, 104])
+  })
+
   it('updates rows with the expression writers', async () => {
     await store.commit(
       [

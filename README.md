@@ -51,6 +51,36 @@ ships its own type-mapping conventions; `pg`'s per-query `types` hook is what le
 into a JavaScript number **without** patching a global type parser in the host process. It is the package's only
 dependency.
 
+## API
+
+Every export, and what it is for.
+
+### `chord-postgres`
+
+| Export | What it is |
+| --- | --- |
+| `postgresDatabase(options)` | Opens the schema and returns a `PostgresDatabase`: chord's `SqliteDatabase` over a node-postgres pool. |
+| `postgresBackend(options)` | `sqliteBackend(await postgresDatabase(options))` — what `openStore`/`importStore` take. |
+| `openPostgresStore(options, context)` | Publishes a chord store on Postgres: the database, the backend, `openStore`. Resolves with chord's `ChordStore`. |
+| `PostgresDatabase` | The class behind `postgresDatabase`. `schema` is the Postgres schema; `close()` ends the pool this adapter created (a borrowed pool is left open). |
+| `PostgresDatabaseOptions`, `PostgresStoreOptions`, `PostgresStore` | The option and return types (`PostgresStore` is `Awaited<ReturnType<typeof openStore>>`, so it follows chord). |
+| `DEFAULT_SCHEMA`, `DEFAULT_STATEMENT_TIMEOUT_MS` | `"chord"` and `30000`. |
+| `ConnectionLostError` | The connection died; this database object is unusable for good. Carries the driver error as `cause`. |
+| `ClosedError` | The database or a transaction handle was already closed, or a statement was issued on the database inside its own transaction. |
+| `SchemaTooNewError` | The schema holds a newer version of this adapter's own objects. `found` and `supported` say which. |
+| `UnsupportedSqlError` | The dialect layer refused a statement. `sql` is the statement, and the message carries it too. |
+| `CONSTRUCTS` | The table of translated constructs, as data (the same list as `docs/dialect.md`). |
+| `ColumnKind`, `TableInfo` | What the catalogue reports about a table: the column kinds the translator reasons about. |
+| `isConnectionLoss(error)` | Whether an error is the connection going away rather than the statement being wrong — the predicate behind the latch. |
+
+### `chord-postgres/pi-durable`
+
+| Export | What it is |
+| --- | --- |
+| `postgresStorage(options, context)` | Opens the store, claims the owner's tables in it, and returns a pi-durable `Storage` over `StoreStorage`. |
+| `PostgresStorage` | That `Storage`, plus its `store` (the chord store) — and its `close` closes the store too. |
+| `PostgresStorageOptions` | The store options plus `owner`. |
+
 ## chord setup
 
 `postgresDatabase` returns a chord `SqliteDatabase`; `postgresBackend` wraps it for `openStore`/`importStore`; and

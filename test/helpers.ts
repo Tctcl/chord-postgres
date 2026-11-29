@@ -9,8 +9,11 @@ import { randomBytes } from 'node:crypto'
 
 import { Pool } from 'pg'
 
-/** Where the suites run when `DATABASE_URL` is not set: the disposable container this package is developed against. */
-export const DEFAULT_DATABASE_URL = 'postgres://test:test@127.0.0.1:55501/tlabs_test'
+/**
+ * Where the suites run when `DATABASE_URL` is not set: the disposable container documented in CONTRIBUTING.md, on a port
+ * and database name of this package's own, so it never shares a database with another project.
+ */
+export const DEFAULT_DATABASE_URL = 'postgres://test:test@127.0.0.1:55501/chord_test'
 
 /** The connection string the suites use. */
 export function databaseUrl(): string {
