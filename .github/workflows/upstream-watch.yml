@@ -1,0 +1,49 @@
+name: upstream-watch
+
+# A reminder that cannot be missed: once a day, compare the newest chord and pi-durable on npm with the versions this
+# package is built and tested against (its devDependencies), and open one issue when they are behind. Renovate's PR does
+# the upgrade; this issue is the checklist that makes sure someone finishes it.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare with npm and open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          behind=""
+          for pkg in @earendil-works/chord @earendil-works/pi-durable; do
+            tested=$(node -p "require('./package.json').devDependencies['$pkg']")
+            latest=$(npm view "$pkg" version)
+            echo "$pkg: tested $tested, latest $latest"
+            if [ "$tested" != "$latest" ]; then
+              behind="$behind- \`$pkg\`: tested against **$tested**, npm has **$latest** ([changelog](https://github.com/earendil-works/pi/releases))"$'\n'
+            fi
+          done
+          if [ -z "$behind" ]; then
+            echo "Up to date."
+            exit 0
+          fi
+
+          title="Upstream release: port chord-postgres"
+          existing=$(gh issue list --state open --label upstream --search "in:title \"$title\"" --json number -q '.[0].number')
+          body="New upstream versions are out:"$'\n\n'"$behind"$'\n'"Checklist:"$'\n'"- [ ] Merge or update Renovate's **upstream chord and pi-durable** PR and make CI green (conformance 33/33 included)"$'\n'"- [ ] Diff chord's SQL generator (\`dist/store/sql.js\`) and \`read-plan.js\` against the previous version; extend the dialect for anything new"$'\n'"- [ ] Add \`docs/port-chord-<version>.md\` from the template"$'\n'"- [ ] Update the compatibility table in the README"$'\n'"- [ ] Release (merge the release-please PR)"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still behind as of $(date -u +%F):"$'\n\n'"$behind"
+          else
+            gh label create upstream --color 5319e7 --description "New chord or pi-durable release" 2>/dev/null || true
+            gh issue create --title "$title" --label upstream --body "$body"
+          fi
