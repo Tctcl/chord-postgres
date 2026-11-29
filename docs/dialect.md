@@ -5,7 +5,7 @@ translated — or refused. This page is the complete list, and [`src/dialect.ts`
 `CONSTRUCTS` there is the machine-readable copy of the table below, and `src/dialect.test.ts` has a case per construct
 plus the loud failures.
 
-Three rules govern the module:
+Four rules govern the module:
 
 1. **A translator, not a parser.** The statement is tokenized, so quoted identifiers and string literals are never
    rewritten. Every rule matches a *statement shape* chord is known to emit, on tokens.
@@ -13,7 +13,10 @@ Three rules govern the module:
    `json_each`, `AUTOINCREMENT`, a `PRAGMA`) throws `UnsupportedSqlError` with the statement in the message. Guessing is
    the one failure mode a translation layer cannot afford: sending mis-translated SQL writes the wrong row instead of
    failing a test.
-3. **One statement, one round trip.** No rule costs a second statement. What a transaction costs is in the README's
+3. **Type names are matched case-sensitively.** `TEXT`, `INTEGER` and `REAL` are the spellings chord's generator emits,
+   so an upper-case word is chord's and a lower-case one — hand-written DDL passed through `exec`, for instance — is left
+   as the caller wrote it. Without that rule `text COLLATE "C"` would become `text COLLATE "C" COLLATE "C"`.
+4. **One statement, one round trip.** No rule costs a second statement. What a transaction costs is in the README's
    "What it costs".
 
 ## The constructs
@@ -94,7 +97,7 @@ stores over one schema serialise rather than deadlock.
 
 ## Adding a construct
 
-1. Add the rule to `copy` in `src/dialect.ts`, with the shape it matches.
+1. Add the rule to `translate`'s pipeline in `src/dialect.ts`, with the statement shape it matches.
 2. Add its entry to `CONSTRUCTS` (the doc table above mirrors it, and a test asserts there is one entry per construct).
 3. Add a case to `src/dialect.test.ts` — one that would fail if the rule misfired, not just one that runs it.
 4. Add anything the store now generates to `test/store.test.ts` or `test/conformance.test.ts`, whichever reaches it.
