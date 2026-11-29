@@ -657,10 +657,12 @@ class Translation {
     if (this.#isTableDdl()) {
       for (const token of this.#tokens) {
         if (token.kind !== 'word') continue
-        const upper = token.text.toUpperCase()
-        if (upper === 'TEXT') token.text = 'text COLLATE "C"'
-        else if (upper === 'INTEGER') token.text = 'bigint'
-        else if (upper === 'REAL') token.text = 'double precision'
+        // Matched case-sensitively on purpose: chord's `columnSql` and `store/schema.js` spell the type names in upper
+        // case, so an upper-case word is chord's and a lower-case one (hand-written DDL in the same `exec`, say) is
+        // not. That keeps `text COLLATE "C"` from becoming `text COLLATE "C" COLLATE "C"`.
+        if (token.text === 'TEXT') token.text = 'text COLLATE "C"'
+        else if (token.text === 'INTEGER') token.text = 'bigint'
+        else if (token.text === 'REAL') token.text = 'double precision'
       }
       this.#checkIdentifiers()
       this.#dropTableOptions()

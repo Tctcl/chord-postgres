@@ -28,7 +28,7 @@ Where the `where` column cites a chord file, it is chord 1.7.0's `dist/`.
 | 4 | `x IN (SELECT value FROM json_each(?))` | `x = ANY(?::<column type>[])`, bound as a JavaScript array | `store/sql.js` (`whereSql`, `inArray`) |
 | 5 | scalar `max(a, b)` / `min(a, b)` | `CASE WHEN a IS NULL OR b IS NULL THEN NULL ELSE GREATEST(a, b) END` (SQLite's NULL rule) | `store/sql.js` (`exprSql`) |
 | 6 | `CROSS JOIN t AS p ON …` | `INNER JOIN t AS p ON …` — Postgres allows no join condition on `CROSS JOIN` | `store/read-plan.js` (`fromClause`, a joined column set) |
-| 7 | `TEXT` columns | `text COLLATE "C"` — chord compares text by code point, which is UTF-8 byte order | `store/sql.js` (`columnSql`), `store/schema.js` |
+| 7 | `TEXT` columns | `text COLLATE "C"` — chord compares text by code point, which is UTF-8 byte order. Matched in upper case only, so hand-written DDL in the same `exec` keeps its own spelling | `store/sql.js` (`columnSql`), `store/schema.js` |
 | 8 | `INTEGER` columns and keys | `bigint` (chord's `int` is a safe integer; the ±2^53−1 `CHECK` is kept) | `store/sql.js`, `store/schema.js` |
 | 9 | `REAL` columns | `double precision` — Postgres `REAL` is `float4` and would lose digits | `store/sql.js` (`num` columns) |
 | 10 | `json(...)` columns | `text`, unchanged: chord stores serialized JSON and parses it on read | `store/sql.js`, `store/rows.js` |

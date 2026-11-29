@@ -11,7 +11,7 @@ useful artefact in this ecosystem.)
 | --- | --- |
 | `@earendil-works/chord` | 1.7.0 |
 | `@earendil-works/pi-durable` | 1.7.0 |
-| Postgres | 16 and 18 (CI runs `postgres:18-alpine`) |
+| Postgres | 16 (local development) and 18 (the CI service) |
 | Node | 26.13.1 |
 
 This is the *first* port: the package was written against 1.7.0, so there is no previous release of it to move from.

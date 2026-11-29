@@ -210,6 +210,13 @@ describe('table definitions', () => {
     expect(translated.text).toBe('ALTER TABLE "app:item" ADD COLUMN "extra" text COLLATE "C" NOT NULL DEFAULT \'y\'')
   })
 
+  it('leaves a lower-case type name alone', async () => {
+    // The rewrite matches chord's own spelling, which is upper case. Hand-written DDL running through `exec` keeps its
+    // type names, so `text COLLATE "C"` does not become `text COLLATE "C" COLLATE "C"`.
+    const translated = await ok('CREATE TABLE "app:hand" ("a" text COLLATE "C", "b" integer)')
+    expect(translated.text).toBe('CREATE TABLE "app:hand" ("a" text COLLATE "C", "b" integer)')
+  })
+
   it('refuses an identifier Postgres would truncate silently', async () => {
     const long = `app:${'x'.repeat(60)}`
     await refuses(`CREATE TABLE "${long}" ("id" INTEGER, PRIMARY KEY ("id")) STRICT`, 'longer than Postgres')

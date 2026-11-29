@@ -227,7 +227,8 @@ statement, and no statement hides behind a savepoint.
 | --- | --- | --- | --- | --- |
 | 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 13 … 18 (tested on 16 and 18) | ≥ 22.19 |
 
-pi-durable's peer dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
+The suites run against `postgres:18-alpine` in CI and were developed against Postgres 16 locally. pi-durable's peer
+dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
 pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.7.0.
 
 ## Maintenance
