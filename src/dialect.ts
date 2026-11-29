@@ -318,12 +318,14 @@ const MAX_IDENTIFIER_BYTES = 63
  * @param lookup resolves a table's key and column kinds; consulted only by a construct that needs them
  */
 export async function translate(sql: string, params: readonly SqliteValue[], lookup: TableLookup): Promise<Translated> {
-  const pragma = /^\s*PRAGMA\s+([A-Za-z_]+)\s*;?\s*$/iu.exec(sql)
+  const pragma = /^\s*PRAGMA\s+([A-Za-z_]+)([^;]*);?\s*$/iu.exec(sql)
   if (pragma !== null) {
-    if ((pragma[1] as string).toLowerCase() !== 'encoding') {
-      throw new UnsupportedSqlError(sql, `the PRAGMA ${String(pragma[1])} has no Postgres meaning`)
+    const [, name, rest] = pragma
+    if ((name as string).toLowerCase() !== 'encoding' || (rest as string).trim() !== '') {
+      throw new UnsupportedSqlError(sql, `the PRAGMA ${String(name)}${String(rest).trim()} has no Postgres meaning`)
     }
     if (params.length > 0) throw new UnsupportedSqlError(sql, 'a PRAGMA takes no bindings')
+    // Postgres stores valid UTF-8 or rejects the value, so the encoding is UTF-8 by construction.
     return { text: "SELECT 'UTF-8' AS encoding", params: [] }
   }
 
@@ -453,7 +455,7 @@ class Translation {
         continue
       }
 
-      const shape = all.slice(at + 2, at + 9).map((mark) => mark.token)
+      const shape = all.slice(at + 2, at + 10).map((mark) => mark.token)
       const isIdiom =
         isWord(shape[0], 'SELECT') &&
         isWord(shape[1], 'VALUE') &&
@@ -482,7 +484,7 @@ class Translation {
       const index = this.#paramIndex(paramToken)
       this.bound[index - 1] = arrayBinding(String(this.bound[index - 1] ?? ''), kind as ColumnKind, this.sql)
 
-      const closeParen = all[at + 8] as Mark
+      const closeParen = all[at + 9] as Mark
       this.#replace(
         all[at]?.at as number,
         closeParen.at + 1,
@@ -594,8 +596,8 @@ class Translation {
         if (comma === undefined) continue
 
         const openAt = (all[at + 1] as Mark).at
-        const first = this.#textBetween(openAt + 1, comma.at)
-        const second = this.#textBetween(comma.at + 1, (close as Mark).at)
+        const first = this.#textBetween(openAt + 1, comma.at).trim()
+        const second = this.#textBetween(comma.at + 1, (close as Mark).at).trim()
         const greatest = name === 'MAX' ? 'GREATEST' : 'LEAST'
         this.#replace(
           (all[at] as Mark).at,
@@ -629,18 +631,12 @@ class Translation {
     for (let index = all.length - 1; index >= 0; index -= 1) {
       if (!isWord(all[index]?.token, 'CROSS')) continue
       this.#require(isWord(all[index + 1]?.token, 'JOIN'), 'a `CROSS` that is not a `CROSS JOIN`')
-      // A plain cross join has no condition and means the same on Postgres; only one with `ON` needs the rewrite.
-      let hasOn = false
-      for (let after = index + 2; after < all.length; after += 1) {
-        const token = all[after]?.token
-        if (isWord(token, 'ON')) {
-          hasOn = true
-          break
-        }
-        if (isWord(token, ...NOT_AN_ALIAS)) break
-        if (isPunct(token, ')')) break
-      }
-      if (!hasOn) continue
+      // The joined table, then its alias in either spelling, then the condition: only a `CROSS JOIN` with an `ON` needs
+      // the rewrite, because Postgres rejects a join condition on `CROSS JOIN` and a bare one means the same as here.
+      let after = index + 3
+      if (isWord(all[after]?.token, 'AS')) after += 2
+      else if (anyName(all[after]?.token) !== undefined && !isWord(all[after]?.token, ...NOT_AN_ALIAS)) after += 1
+      if (!isWord(all[after]?.token, 'ON')) continue
       ;(all[index] as Mark).token.text = 'INNER'
     }
   }
@@ -667,8 +663,8 @@ class Translation {
         else if (upper === 'REAL') token.text = 'double precision'
       }
       this.#checkIdentifiers()
+      this.#dropTableOptions()
     }
-    this.#dropTableOptions()
   }
 
   /** Refuses an identifier Postgres would truncate: a truncated table or index name silently merges two objects. */
@@ -718,7 +714,9 @@ class Translation {
       if (token.kind === 'punct' && token.text === '?') {
         throw new UnsupportedSqlError(this.sql, 'a `?` placeholder the translator did not number')
       }
-      if (isWord(token, 'STRICT', 'WITHOUT', 'JSON_EACH', 'SQLITE_MASTER', 'AUTOINCREMENT')) {
+      // `sqlite_master` is *not* refused: the adapter's schema carries a compatibility view of that name, so chord's
+      // import check runs unchanged. Every other SQLite-only word means the translator missed a construct.
+      if (isWord(token, 'STRICT', 'WITHOUT', 'JSON_EACH', 'AUTOINCREMENT')) {
         throw new UnsupportedSqlError(this.sql, `the SQLite-only construct \`${token.text}\``)
       }
       if (isWord(token, 'PRAGMA')) {

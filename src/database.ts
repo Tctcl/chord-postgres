@@ -158,10 +158,6 @@ function resolve(options: PostgresDatabaseOptions): Settings {
     return { schema, statementTimeoutMs, pool: options.pool, ownsPool: false }
   }
   const pool = new Pool({ connectionString: options.connection, max: poolSize })
-  // `pg` re-emits an idle connection's death on the pool, and Node treats an unhandled 'error' event as fatal. There is
-  // no caller to fail here: the dead client is discarded, and the next statement either runs on a fresh connection or
-  // latches the failure, which is where a lost connection belongs.
-  pool.on('error', () => undefined)
   return { schema, statementTimeoutMs, pool, ownsPool: true }
 }
 
@@ -230,6 +226,12 @@ export class PostgresDatabase implements SqliteDatabase {
 
   private constructor(settings: Settings) {
     this.#settings = settings
+    // `pg` re-emits an idle connection's death on the pool, and Node treats an unhandled `'error'` event as fatal. It is
+    // the earliest warning that a connection is gone — one that no call is waiting on — so it latches the failure too:
+    // the alternative is a pool that silently replaces the connection the store's id allocator may already be behind.
+    settings.pool.on('error', (error: unknown) => {
+      this.#latchIfConnectionLoss(error)
+    })
   }
 
   /** The Postgres schema this database's tables live in. */
@@ -380,11 +382,34 @@ export class PostgresDatabase implements SqliteDatabase {
 
   // ------------------------------------------------------------- executor
 
+  /** Forgets cached table descriptions after a statement that changes them. */
+  #afterStatement(sql: string): void {
+    if (/^\s*(CREATE|ALTER|DROP)\s+TABLE/iu.test(sql)) this.#catalog.clear()
+  }
+
   /** The translated statement, plus the catalogue lookup it needed. */
   async #translate(client: PoolClient, sql: string, params: readonly SqliteValue[]) {
-    const translated = await translate(sql, params, this.#lookupOn(client))
-    if (/^\s*(CREATE|ALTER|DROP)\s+TABLE/iu.test(sql)) this.#catalog.clear()
-    return translated
+    return await translate(sql, params, this.#lookupOn(client))
+  }
+
+  /**
+   * chord's probe for its own schema, answered without letting it fail.
+   *
+   * `store/schema.js` reads its metadata through a statement that joins `pragma_encoding` and catches the error to mean
+   * "this database holds no store" — which works on SQLite, where a failed statement leaves the transaction usable, but
+   * not on Postgres, where any error aborts the transaction it runs in. During `importStore` that probe *is* the
+   * transaction's first statement, so failing it would fail the import. The probe only ever asks "is the store here?",
+   * so a store that is not there is answered with no row — the same thing chord's `catch` produces.
+   */
+  async #schemaProbe(client: PoolClient, sql: string): Promise<string | undefined> {
+    if (!/pragma_encoding/iu.test(sql)) return undefined
+    const run = async (statement: string, params: readonly unknown[]) =>
+      (await client.query(statement, [...params])).rows as Record<string, unknown>[]
+    const lookup = async (table: string) => await this.#catalog.table(table, run)
+    if ((await lookup('chord_store_schema')) !== undefined && (await lookup('chord_meta')) !== undefined) {
+      return undefined
+    }
+    return 'SELECT 1 WHERE false'
   }
 
   /** Runs a statement on `client` and returns its result. */
@@ -393,6 +418,9 @@ export class PostgresDatabase implements SqliteDatabase {
     sql: string,
     params: readonly SqliteValue[],
   ): Promise<QueryResult<Record<string, unknown>>> {
+    this.#afterStatement(sql)
+    const probe = await this.#schemaProbe(client, sql)
+    if (probe !== undefined) return await client.query({ text: probe, types: TYPE_PARSERS })
     const translated = await this.#translate(client, sql, params)
     const result = await client.query({
       text: translated.text,
@@ -405,6 +433,7 @@ export class PostgresDatabase implements SqliteDatabase {
   /** `exec` on one client: no bindings, possibly several statements, so the simple protocol. */
   async execOn(client: PoolClient, sql: string): Promise<void> {
     if (sql.trim() === '') return
+    this.#afterStatement(sql)
     const translated = await translate(sql, [], this.#lookupOn(client))
     await client.query(translated.text)
   }

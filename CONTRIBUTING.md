@@ -1,36 +1,46 @@
-# Contributing to Cake
+# Contributing to chord-postgres
 
-Thanks for taking a look. This repository is currently an early scaffold — the
-apps are placeholders — so it is a good moment to report a bug, ask a question
-or suggest a direction before any of it becomes load-bearing.
+Thanks for taking a look. This is a small package with one hard rule: it may fail, but it must never guess. If you find
+a statement it refuses that it should translate, that is a bug worth reporting, and
+[`docs/dialect.md`](docs/dialect.md) is where the fix starts.
 
-By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Found a
-security problem? **Do not open an issue** — read [SECURITY.md](SECURITY.md).
+By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? **Do not open an
+issue** — read [SECURITY.md](SECURITY.md).
 
 ## Scope of a change
 
-One logical change per pull request. Fixing a bug does not come with a refactor
-of the adjacent code, and formatting churn does not ride along with a behavioural
-change. If you find a problem you were not asked to fix, report it in an issue
+One logical change per pull request. A bug fix does not come with a refactor of the adjacent code, and formatting churn
+does not ride along with a behavioural change. If you find a problem you were not asked to fix, report it in an issue
 instead of expanding the pull request.
 
 ## Setting up
 
-Requirements are pinned: Node.js `26.13.1` (`.node-version`) and pnpm `12.16.1`
-(the `packageManager` field). Node ships Corepack, so:
+Requirements are pinned: Node.js `26.13.1` (`.node-version`) and pnpm `12.16.1` (the `packageManager` field). Node ships
+Corepack, so:
 
 ```bash
 corepack enable
-pnpm install      # installs every workspace and the git hooks
+pnpm install      # installs dependencies and the git hooks
 ```
 
-`pnpm install` runs the root `prepare` script, which installs the Husky hooks —
-commit messages are linted locally from then on.
+`pnpm install` runs the `prepare` script, which installs the Husky hooks — commit messages are linted locally from then
+on.
+
+The Postgres-backed suites need a server. Point `DATABASE_URL` at a disposable database:
+
+```bash
+docker run -d --name chord-postgres-test -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test \
+  -e POSTGRES_DB=chord_test -p 55501:5432 postgres:18-alpine
+export DATABASE_URL=postgres://test:test@127.0.0.1:55501/chord_test
+```
+
+Every test file creates its own schema (`c_<random>`) and drops it again, so the database can be shared with anything
+else on the server. Nothing outside those schemas is touched. Without `DATABASE_URL` the suites fall back to the same
+local convention (`127.0.0.1:55501`), so a container started as above is enough.
 
 ## Checks
 
-Every pull request must pass the same four gates CI runs
-(`.github/workflows/gates.yml`, required check `gates`):
+Every pull request must pass the same gates CI runs (`.github/workflows/gates.yml`, required check `gates`):
 
 ```bash
 pnpm typecheck
@@ -39,36 +49,28 @@ pnpm test
 pnpm build
 ```
 
-Run them from the repository root; turbo fans out to every workspace. A single
-workspace works too: `pnpm --filter backend test`.
+and, because the published artefact is what users install:
 
-Formatting is not a gate: there is no formatter configured, and this repository
-deliberately does not add one without an explicit decision.
+```bash
+DATABASE_URL=… pnpm smoke    # npm pack, install the tarball in an empty project, commit one entry
+```
+
+Formatting is not a gate: there is no formatter configured, and this repository deliberately does not add one without an
+explicit decision.
 
 ## Branch model
 
-This project uses **trunk-based development**: `main` is the only long-lived
-branch. There is no `dev` and no `staging` branch — stability is expressed by
-tags and deployments, not by branches.
+Trunk-based development: `main` is the only long-lived branch.
 
 ```text
-feat/short-lived-topic ──squash──► main ──► release PR ──► tag vX.Y.Z
+feat/short-lived-topic ──squash──► main ──► release PR ──► tag vX.Y.Z ──► npm
 ```
 
-1. Branch from `main` with a short-lived, prefixed name:
-   `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`.
-2. Keep it alive for hours or days, not weeks. Merge early rather than keeping
-   a branch in sync with `main` by hand.
-3. Open a pull request. `main` requires two checks: `gates` and `commits`.
-4. Merge with **squash**. The pull request title becomes the single commit on
-   `main`, which is why it must be a valid Conventional Commit. Delete the branch.
-5. `main` must always be releasable. Do not merge knowingly broken code; hide
-   unfinished work behind a flag rather than parking it on a branch.
-
-Direct pushes to `main` are reserved for the maintainer as an emergency bypass.
-A `release/x.y` branch is only created if an already-released minor line still
-needs a patch — branch it from the tag and cherry-pick. It is an escape hatch,
-not part of the normal flow.
+1. Branch from `main` with a short-lived, prefixed name: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`.
+2. Open a pull request. `main` requires two checks: `gates` and `commits`.
+3. Merge with **squash**. The pull request title becomes the single commit on `main`, which is why it must be a valid
+   Conventional Commit. Delete the branch.
+4. `main` must always be releasable. Do not merge knowingly broken code.
 
 ## Commit messages
 
@@ -82,13 +84,10 @@ not part of the normal flow.
 [optional footer]
 ```
 
-- Subject in the imperative mood, lowercase, no trailing period, ≤ 100 characters
-  for the whole header.
-- Scope is the workspace or the concern. Use `agent`, `backend`, `frontend`,
-  `typescript-config`, `oxlint-config`, `vitest-config`, `deps`, `ci`, `docs`
-  or `repo`.
-- A breaking change gets `!` before the colon (`feat(backend)!: …`) or a
-  `BREAKING CHANGE:` footer. Before `1.0.0` it bumps the minor version.
+- Subject in the imperative mood, lowercase, no trailing period, ≤ 100 characters for the whole header.
+- Scope is the concern: `dialect`, `database`, `pi-durable`, `store`, `docs`, `deps`, `ci`, `repo`.
+- A breaking change gets `!` before the colon (`feat(dialect)!: …`) or a `BREAKING CHANGE:` footer. Before `1.0.0` it
+  bumps the minor version.
 
 | Type | Use for |
 | --- | --- |
@@ -98,55 +97,57 @@ not part of the normal flow.
 | `refactor` | restructuring without behaviour change |
 | `docs` | documentation only |
 | `test` | tests only |
-| `build` | build tooling, bundler or TypeScript project config |
+| `build` | build tooling or TypeScript project config |
 | `ci` | workflows, release automation |
 | `chore` | maintenance, dependencies, housekeeping |
 | `revert` | reverting an earlier commit |
 
-Commitlint enforces this on every local commit (`commitlint.config.mjs`), and CI
-enforces the pull request title, because squash merging makes that title the
-commit.
+Commitlint enforces this on every local commit (`commitlint.config.mjs`), and CI enforces the pull request title, because
+squash merging makes that title the commit.
+
+## The dialect layer
+
+`src/dialect.ts` is the package's risky part, and it has its own rules (see [`docs/dialect.md`](docs/dialect.md)):
+
+1. Add the rule with the statement shape it matches.
+2. Add its entry to `CONSTRUCTS` — a test asserts the list is documented, and `docs/dialect.md` mirrors it.
+3. Add a case to `src/dialect.test.ts` that would fail if the rule misfired, not just one that runs it.
+4. Add anything the store now generates to `test/store.test.ts` or `test/conformance.test.ts`, whichever reaches it.
+
+**Never** make the translator guess. A construct it does not recognise must throw; a wrong translation writes the wrong
+row and nothing notices.
+
+## A new chord or pi-durable release
+
+The package pins the versions it was tested against, so a release is a deliberate act. `docs/port-chord-1.7.md` has the
+checklist: diff chord's SQL-emitting files, re-check the construct table, diff the `SqliteDatabase` seam and pi-durable's
+`Storage` interface, run the gates and the smoke test, then record the result in a new `docs/port-chord-<version>.md`.
 
 ## Pull requests
 
-- Fill in [the template](.github/PULL_REQUEST_TEMPLATE.md): what changed, why,
-  and how it was verified. "It should work" is not verification.
-- Update documentation in the same change. Adding a script, workspace,
-  environment variable or dependency means updating the matching README; the
-  invariants live in [AGENTS.md](AGENTS.md).
-- Never commit secrets. `.env`, `.env.*` and credentials are ignored — use
-  `.env.example` for placeholders.
-- Keep `pnpm-lock.yaml` generated. Add dependencies with `pnpm add`, never by
-  hand-editing manifests.
+- Fill in [the template](.github/PULL_REQUEST_TEMPLATE.md): what changed, why, and how it was verified. "It should work"
+  is not verification.
+- Update documentation in the same change. A new option, export or construct means the README and `docs/dialect.md`.
+- Never commit secrets or connection strings. `.env`, `.env.*` are ignored.
+- Keep `pnpm-lock.yaml` generated. Add dependencies with `pnpm add`, never by hand-editing manifests.
 
 ## Releases
 
-Versioning is [Semantic Versioning](https://semver.org/) with **one version for
-the whole repository**: every workspace carries the same `version`, and `vX.Y.Z`
-describes the monorepo at that commit.
-
-Releases are automated with [release-please](https://github.com/googleapis/release-please)
-(`.github/workflows/release.yml`, `release-please-config.json`):
+Versioning is [Semantic Versioning](https://semver.org/). Releases are automated with
+[release-please](https://github.com/googleapis/release-please) (`.github/workflows/release.yml`,
+`release-please-config.json`):
 
 1. Merge correctly-typed commits into `main`.
-2. release-please keeps an open pull request titled `chore(main): release X.Y.Z`
-   containing the version bumps and the updated `CHANGELOG.md`.
-3. Merge that pull request. release-please tags the commit `vX.Y.Z` and
-   publishes the GitHub Release with notes generated from the commits.
+2. release-please keeps an open pull request titled `chore(main): release X.Y.Z` containing the version bump and the
+   updated `CHANGELOG.md`.
+3. Merge that pull request. release-please tags the commit `vX.Y.Z` and creates the GitHub Release, and the same workflow
+   publishes to npm — with provenance, through npm's Trusted Publishing (OIDC) when the repository is configured for it,
+   or with the `NPM_TOKEN` secret when it is not.
 
-Nobody bumps a version or writes a changelog by hand. Two consequences worth
-knowing:
-
-- A commit that is not a Conventional Commit never reaches the changelog and
-  never triggers a version bump. That is the whole reason for the local hook.
-- The version in the release pull request is a starting point: it is yours to
-  correct before merging if the automation guessed the wrong level.
-
-Nothing is published to a registry yet; `apps/*` are private and `packages/*`
-are internal presets. If that ever changes, it gets its own decision and its own
-documentation.
+Nobody bumps a version or writes a changelog by hand. A commit that is not a Conventional Commit never reaches the
+changelog and never triggers a version bump.
 
 ## License
 
-By contributing you agree that your contribution is licensed under the MIT
-license — see [LICENSE](LICENSE). Copyright 2026 Luke Hohlin (tctcl).
+By contributing you agree that your contribution is licensed under the MIT license — see [LICENSE](LICENSE). Copyright
+2026 Luke Hohlin (tctcl).

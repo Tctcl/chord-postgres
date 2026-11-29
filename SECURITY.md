@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This project is pre-1.0 and ships from `main`. Only the latest release line
+chord-postgres is pre-1.0 and ships from `main`. Only the latest release line
 receives security fixes.
 
 | Version | Supported |
@@ -26,7 +26,7 @@ Report privately through either channel:
 
 Please include:
 
-- what is affected (workspace, route, dependency) and the version or commit,
+- what is affected (an entry point, the dialect layer, a dependency) and the version or commit,
 - the impact you believe it has,
 - reproduction steps or a proof of concept,
 - whether you intend to publish the finding, and on what timeline.
@@ -50,9 +50,11 @@ and credit the reporter.
 
 ## Scope
 
-In scope: the code in this repository — the apps under `apps/`, the shared
-configuration under `packages/`, the workflows under `.github/`, and the
-dependency set pinned by `pnpm-lock.yaml`.
+In scope: the code in this repository — the adapter and dialect layer under `src/`,
+the packaging that decides what reaches npm, the workflows under `.github/`, and
+the dependency set pinned by `pnpm-lock.yaml`. A SQL injection through the
+dialect layer, or a translation that silently writes the wrong row, is exactly the
+kind of finding this package needs to hear about.
 
 Out of scope: vulnerabilities in third-party dependencies that you have not
 demonstrated affect this project (report those upstream), anything requiring

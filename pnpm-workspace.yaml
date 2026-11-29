@@ -1,5 +1,6 @@
 # pnpm 12 reads these settings here rather than from package.json.
-# protobufjs is a transitive dependency of pi-durable and its postinstall only builds optional tooling; nothing in this
-# package runs it, so its build script stays blocked.
+# Both are transitive dependencies whose postinstall only builds optional tooling (protobufjs via pi-durable, esbuild
+# via vitest): nothing in this package runs either at runtime, so their build scripts stay blocked.
 allowBuilds:
   protobufjs: false
+  esbuild: false

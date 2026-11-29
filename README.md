@@ -1,0 +1,240 @@
+# chord-postgres
+
+**PostgreSQL as chord's store.** `@earendil-works/chord` runs its store on any `SqliteDatabase` — five async SQL methods
+plus `transaction` and `close`, which is how its Cloudflare Durable Object backend plugs in. This package supplies that
+interface over [node-postgres](https://node-postgres.com), in one contained SQL dialect layer. On top of it:
+
+- **chord apps** get their declared tables, the documents engine, the outbox and `export`/`import` on Postgres;
+- **pi-durable** gets a `Storage` in one call (`chord-postgres/pi-durable`), because `@earendil-works/pi-durable`'s own
+  `StoreStorage` is a `Storage` over a chord store — nothing in pi-durable changes.
+
+```ts
+import { postgresStorage } from 'chord-postgres/pi-durable'
+import { Harness } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+
+const storage = await postgresStorage({ connection: process.env.DATABASE_URL, owner: 'my-app' }, context)
+const harness = await Harness.open(storage, { registry, models }, context)
+```
+
+That is the whole pi-durable setup. `storage.close(context)` (which `harness.close(context)` calls) closes the store and
+the pool with it.
+
+```bash
+pnpm add chord-postgres @earendil-works/chord @earendil-works/pi-durable
+# npm install chord-postgres @earendil-works/chord @earendil-works/pi-durable
+```
+
+## Why this shape
+
+chord's store speaks SQLite's dialect through a small executor interface. Two things follow, and they decide the design:
+
+1. **The seam is SQL, so there is a dialect layer.** [`src/dialect.ts`](src/dialect.ts) translates the exact statements
+   chord 1.7.0 generates: placeholders, `INSERT OR REPLACE`, `json_each`, scalar `max`/`min`, `CROSS JOIN … ON`,
+   `STRICT`, `WITHOUT ROWID`, the type names, `PRAGMA encoding`, `sqlite_master`. Every construct is listed in
+   [`docs/dialect.md`](docs/dialect.md), and **anything the translator does not recognise throws** instead of being sent
+   to Postgres. A mis-translated statement writes the wrong row; a refused one fails a test.
+2. **The contract is a queue, so everything is serialised.** chord's `SqliteDatabase` documentation requires an adapter
+   to "queue unrelated operations and other transactions until the transaction finishes", because the store hands out
+   raw reads and advances its in-memory `lastSeq` only after `COMMIT`. SQLite serialises everything on one connection;
+   this adapter does it with a queue, like chord's own Cloudflare adapter. A Postgres `BEGIN` also gives no writer lock
+   the way `BEGIN IMMEDIATE` does, so each transaction takes an advisory lock on the schema — that is what makes two
+   writers safe.
+
+Neither decision needed a chord change, and `StoreStorage` needed none of its own code ported.
+
+### Why `pg`
+
+`pg` (node-postgres) is the standard Node driver for Postgres: maintained, the sink for most of the ecosystem's tooling,
+and the one the comparable projects in this space use. The alternative, `postgres` (porsager), is smaller and faster but
+ships its own type-mapping conventions; `pg`'s per-query `types` hook is what lets this adapter turn Postgres' `int8`
+into a JavaScript number **without** patching a global type parser in the host process. It is the package's only
+dependency.
+
+## chord setup
+
+`postgresDatabase` returns a chord `SqliteDatabase`; `postgresBackend` wraps it for `openStore`/`importStore`; and
+`openPostgresStore` does both and calls `openStore`:
+
+```ts
+import { postgresBackend, openPostgresStore } from 'chord-postgres'
+import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import { openStore, defineTable, int, str } from '@earendil-works/chord'
+
+// the common case: a store, closed once, owning its pool
+const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
+
+// or wire chord yourself
+const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
+```
+
+`openStore` and `importStore` close the backend they are given, so a store opened this way owns its pool: `store.close`
+is all there is to do.
+
+## Options
+
+Every entry point takes the same database options:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `connection` | — | A `postgres://…` connection string. Exactly one of `connection` and `pool` is required. |
+| `pool` | — | An existing node-postgres `Pool`. **It must be dedicated to this adapter** (see the session settings below). |
+| `schema` | `"chord"` | The Postgres schema the store lives in. Created when missing. A plain identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
+| `poolSize` | `4` | The pool's `max`, when this adapter creates the pool. |
+| `statementTimeoutMs` | `30000` | Postgres' `statement_timeout` for this adapter's statements; `0` disables it. A hung commit should fail the store, not hang it. |
+
+`postgresStorage` adds one:
+
+| Option | What it does |
+| --- | --- |
+| `owner` | The name pi-durable's tables live under, as `"<owner>:<table>"`. pi-durable's rule for it is `[a-z0-9@/._~-]+`. The longest name it declares is `<owner>:entries:conversation`, so an owner longer than 38 characters exceeds Postgres' 63-byte identifier limit and is refused when the tables are declared. |
+
+### Session settings
+
+For every connection it uses, the adapter runs `SET search_path TO "<schema>"` and, when a timeout is configured,
+`SET statement_timeout`. `search_path` is what makes chord's unqualified table names land in the adapter's schema, so it
+is not optional — and it is why a `pool` you pass in must be this adapter's alone. With a connection string the adapter
+creates (and closes) its own pool.
+
+## What SQLite gives chord, and what Postgres has to be told
+
+The full table is in [`docs/dialect.md`](docs/dialect.md); these are the ones with visible consequences.
+
+| SQLite | Here | Why it matters |
+| --- | --- | --- |
+| `TEXT` compares by byte order | `text COLLATE "C"` | chord compares text by code point (`compareText`) and turns a `prefix()` into a range (`prefixUpperBound`). A locale collation would reorder rows and break prefix ranges. |
+| `INTEGER` is 64-bit | `bigint` | chord's `int` is a safe integer; the ±2^53−1 `CHECK` is kept. Postgres' `int8` comes back as a *string* by default — the adapter parses it per query, so a value JavaScript cannot hold exactly throws rather than losing digits. |
+| `REAL` is 8 bytes | `double precision` | Postgres' `REAL` is 4 bytes and would drop digits from `num` columns. |
+| `bool` is `0`/`1` | `bigint` + `CHECK (c IN (0, 1))` | chord reads `value === 1`; a Postgres `boolean` would come back as `true`. |
+| `json(...)` columns are `TEXT` | `text`, unchanged | chord serialises and parses the JSON itself; a `jsonb` column would return a parsed object and break the codec. |
+| `INSERT OR REPLACE` | `INSERT … ON CONFLICT (key) DO UPDATE` | Postgres will not infer a conflict target, so the primary key is read from the catalogue, once per table. |
+| `IN (SELECT value FROM json_each(?))` | `= ANY(?::T[])` | The array's type comes from the column, not from the values: comparing a `bigint` column to `text[]` is an error, and comparing both as text would compare formatted numbers. |
+| scalar `max(a, b)` is `NULL` if any argument is | `CASE WHEN … IS NULL … ELSE GREATEST(a, b) END` | Postgres' `GREATEST` ignores `NULL`s, which would turn a cleared value into a value. |
+| `PRAGMA encoding` | `SELECT 'UTF-8' AS encoding` | Postgres stores valid UTF-8 or rejects the value. |
+| `sqlite_master` | a view of the same name over `pg_catalog` | chord's import asks it whether the store exists yet. |
+| DDL inside a transaction | unchanged | Postgres DDL is transactional, so `evolveTable`'s migrations commit or roll back with their commit. |
+
+Also worth knowing:
+
+- **Identifiers are limited to 63 bytes.** Postgres truncates a longer one *silently*, which would merge two tables, so
+  the adapter refuses it. chord's SQL names are `"<owner>:<table>"` and index names add `":<index>"`.
+- **A failed statement aborts its transaction.** SQLite leaves the transaction usable; Postgres does not. chord's store
+  tolerates exactly one failure — the probe for its own schema — and the adapter answers that probe from the catalogue
+  instead of letting it fail. Nothing else in the store relies on the difference.
+
+## Fail closed
+
+A lost connection is permanent for the database object that lost it. Every later call rejects with `ConnectionLostError`
+until you close it and open a new one. This is deliberate: a commit whose connection died may or may not have
+committed, and the store's in-memory id allocator only learns the new `next_id` from the reply that never arrived — so a
+transparent reconnect could hand out an id a lost transaction already used. A `pg` pool would normally reconnect for you;
+this adapter latches instead.
+
+The adapter notices a lost connection three ways: a statement failing with a connection-class error (SQLSTATE `08xxx`,
+`57P0x`) or a socket errno, the pool reporting an idle connection's death, and a rollback that fails. `close()` always
+works, which is how you recover.
+
+`test/fail-closed.test.ts` kills the adapter's own backend with `pg_terminate_backend` and proves the latch.
+
+## Transactions
+
+`transaction(callback)` runs the callback in one Postgres transaction and holds the adapter's queue for its whole life.
+`BEGIN` and the writer lock are one round trip:
+
+```sql
+BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+```
+
+The advisory lock is what SQLite's `BEGIN IMMEDIATE` gives chord for free: one writer at a time over this schema, so a
+check-then-write cannot interleave with another store's commit — in another process too. When the callback rejects, the
+transaction is rolled back and that same error is rethrown; if the rollback fails as well, the rejection is an
+`AggregateError`, as the contract requires.
+
+Two deviations from chord's SQLite adapters, both deliberate:
+
+- **Calling the database from inside its own transaction rejects** (`ClosedError`, "use the transaction handle it
+  passed") instead of queueing behind itself for ever. The contract describes the wait; a clear error is better than a
+  hang.
+- **A transaction handle is invalid after its callback settles**, exactly as the contract requires.
+
+## What it costs
+
+Measured on `test/statement-budget.test.ts` against Postgres 18 on localhost:
+
+| Operation | Statements |
+| --- | --- |
+| chord store commit, 1 row | **4** (`BEGIN`+lock, `INSERT … ON CONFLICT`, `UPDATE chord_meta`, `COMMIT`) |
+| chord store commit, 5 rows | **8** (the same 3 + one per row) |
+| `readTransaction` with two reads | **4** (`BEGIN`+lock, two reads, `COMMIT`) |
+| pi-durable `commit()` of one entry (checks included) | **7–8** |
+| pi-durable `commit()` of five entries | **18** |
+
+The overhead is flat: three statements per transaction plus one per row written. Nothing asks the catalogue per
+statement, and no statement hides behind a savepoint.
+
+## Limitations
+
+- **The store's SQL dialect is verified, not guaranteed.** The translator handles exactly the statements chord 1.7.0's
+  store generates; a chord release that generates a new construct makes this package throw rather than mis-write. That is
+  the maintenance contract, below.
+- **One writer per store.** chord assumes one writer per session: two `openPostgresStore` calls on one schema do not
+  corrupt each other's rows (the advisory lock serialises them), but their in-memory `lastSeq`/id-allocator state is
+  each store's own, so their metadata row is last-writer-wins. Use one store per schema, and open several *storages* on
+  it instead (`StoreStorage.open(store, owner, context)`).
+- **Text is UTF-8 byte order, or nothing.** A database whose server encoding is not UTF-8 cannot be used: the `COLLATE
+  "C"` order that chord depends on would not match its code-point comparison. Postgres' default (`UTF8`) is fine.
+- **`COLLATE "C"` is per column** and set by the adapter's DDL; a column added to a chord store by something else will not
+  have it.
+- **Identifiers over 63 bytes are refused** (see above) — a longer owner name or table name fails at declaration.
+- **Nested `transaction` calls hang** unless they go through the handle, as the contract documents (the adapter rejects
+  the database-level form, see above).
+- **`pg` is a peer of your process, not of this package.** If your host already installs a different `pg` major, check it
+  against this package's `dependencies` range.
+
+## Compatibility
+
+| `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
+| --- | --- | --- | --- | --- |
+| 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 13 … 18 (tested on 16 and 18) | ≥ 22.19 |
+
+pi-durable's peer dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
+pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.7.0.
+
+## Maintenance
+
+chord's SQL generator is the stable part of the package — `dist/store/sql.js` was byte-identical between 1.6.0 and 1.7.0
+— and chord is young (25 releases in its first twelve weeks), so this package pins the versions it was tested against
+(`~1.7.0`, a tested range) rather than claiming a wide one.
+
+**The assumption this package is maintained on:** the store's SQL generator is re-verified on every chord release, and
+`docs/port-chord-<version>.md` records what changed. The check is a diff of chord's SQL-emitting files plus the suite:
+
+```bash
+# 1. what changed in the SQL emitters
+npm pack @earendil-works/chord@<version> --pack-destination /tmp
+diff -u <old>/package/dist/store/sql.js <new>/package/dist/store/sql.js
+diff -u <old>/package/dist/store/schema.js <new>/package/dist/store/schema.js
+
+# 2. every construct still translates, and every suite still passes
+pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+```
+
+If a construct moved, the translator throws with the statement in the error, the construct goes into
+[`docs/dialect.md`](docs/dialect.md), and a new `docs/port-chord-*.md` records it. pi-durable releases are checked the same
+way (`StoreStorage` was byte-identical across 1.6.0 → 1.7.0).
+
+## Credits
+
+- The store, its SQL and `StoreStorage` are [`@earendil-works/chord`](https://www.npmjs.com/package/@earendil-works/chord)
+  and [`@earendil-works/pi-durable`](https://www.npmjs.com/package/@earendil-works/pi-durable) (MIT, © 2026 Earendil Inc.);
+  this package depends on them and ships none of their code.
+- The queue-holding transaction shape mirrors chord's own `sqlite/cloudflare.ts`.
+- The fail-closed latch, the newer-schema refusal, the connection-kill test and the statement budget follow
+  [gscode1/pi-durable-postgres](https://github.com/gscode1/pi-durable-postgres) and
+  [tri2820/pi-durable-postgres](https://github.com/tri2820/pi-durable-postgres) (MIT), which solved these problems at the
+  pi-durable `Storage` layer first. No code is copied from them; the ideas are theirs.
+- Postgres access is [`pg`](https://www.npmjs.com/package/pg) (MIT).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
