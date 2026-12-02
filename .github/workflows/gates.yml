@@ -13,8 +13,57 @@ permissions:
   contents: read
 
 jobs:
+  # The suites against every Postgres major the README promises. `gates` below runs the whole pipeline on the newest one
+  # and waits for these, so the one required check covers every version.
+  postgres:
+    name: postgres ${{ matrix.postgres }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '17', '18']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: chord_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d chord_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://test:test@localhost:5432/chord_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Enable Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
   gates:
     name: gates
+    needs: postgres
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -23,7 +72,7 @@ jobs:
     # package, so they never skip.
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
