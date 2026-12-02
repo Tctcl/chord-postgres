@@ -8,6 +8,11 @@
   "license": "MIT",
   "status": "early",
   "order": 1,
+  "i18n": {
+    "de": {
+      "tagline": "Ein PostgreSQL-Backend für chords Store, damit chord-Apps und pi-durable auf Postgres laufen."
+    }
+  },
   "links": [
     { "label": "Install / Quick start", "href": "docs/getting-started/" },
     { "label": "API", "href": "docs/api/" },
