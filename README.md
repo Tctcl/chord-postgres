@@ -1,5 +1,7 @@
 # chord-postgres
 
+Docs: https://tctcl.de/packages/chord-postgres/
+
 **PostgreSQL as chord's store.** `@earendil-works/chord` runs its store on any `SqliteDatabase` — five async SQL methods
 plus `transaction` and `close`, which is how its Cloudflare Durable Object backend plugs in. This package supplies that
 interface over [node-postgres](https://node-postgres.com), in one contained SQL dialect layer. On top of it:
