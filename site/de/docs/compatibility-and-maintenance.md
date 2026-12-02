@@ -1,0 +1,78 @@
+---
+title: Kompatibilität und Pflege
+description: Welche Versionen festgelegt und getestet sind, unter welcher Annahme dieses Paket gepflegt wird und wie ein chord-Release portiert wird.
+sidebar:
+  order: 6
+---
+
+## Kompatibilität
+
+| `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
+| --- | --- | --- | --- | --- |
+| 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
+
+Jeder Pull Request fährt die Suites gegen Postgres 16, 17, 18 und 19 (`postgres:<major>-alpine`); die komplette
+Pipeline, inklusive des Paket-Smoke-Tests, läuft auf 19.
+
+pi-durables Peer-Abhängigkeit ist optional: der Root-Einstiegspunkt braucht nur chord. Der Subpath
+`chord-postgres/pi-durable` braucht pi-durable und importiert `@earendil-works/pi-durable/storage/store`, das es in
+1.7.0 gibt.
+
+Die Node-Untergrenze ist `>= 22.19.0`, aus `engines` in `package.json`. Das Repository selbst entwickelt auf Node
+26.13.1 (`.node-version`), das ist es, was die CI-Gates und die lokalen Suites verwenden.
+
+## Die Annahme hinter der Pflege
+
+chords SQL-Generator ist der stabile Teil des Pakets – `dist/store/sql.js` war zwischen 1.6.0 und 1.7.0 byte-identisch –,
+und chord ist jung (25 Releases in den ersten zwölf Wochen), deshalb legt dieses Paket die Versionen fest, gegen die es
+getestet wurde, statt einen weiten Bereich zu behaupten. `~1.7.0` ist dieser getestete Bereich, keine Vermutung darüber,
+was funktionieren könnte.
+
+**Die Annahme, unter der dieses Paket gepflegt wird:** der SQL-Generator des Stores wird bei jedem chord-Release erneut
+geprüft, und `docs/port-chord-<version>.md` hält fest, was sich geändert hat. Wenn ich das aufgebe, ist der Peer-Bereich
+falsch – der Bereich und diese Gewohnheit sind also dasselbe Versprechen.
+
+Die Prüfung ist ein Diff der SQL-erzeugenden Dateien von chord plus die Suites:
+
+```bash
+# 1. what changed in the SQL emitters
+npm pack @earendil-works/chord@<version> --pack-destination /tmp
+diff -u <old>/package/dist/store/sql.js <new>/package/dist/store/sql.js
+diff -u <old>/package/dist/store/schema.js <new>/package/dist/store/schema.js
+
+# 2. every construct still translates, and every suite still passes
+pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+```
+
+Wenn ein Konstrukt sich verschoben hat, wirft der Übersetzer mit dem Statement im Fehler, das Konstrukt kommt in die
+Dialekt-Referenz, und eine neue Port-Notiz hält es fest. pi-durable-Releases werden genauso geprüft (`StoreStorage` war
+über 1.6.0 → 1.7.0 byte-identisch).
+
+## Port-Notizen
+
+Eine Notiz pro chord-Release: was sich bewegt hat, was es gekostet hat und was man verpasst hätte – damit der nächste
+Port von Belegen ausgeht statt von einem frischen Diff.
+
+- [Port zu chord 1.7.0](https://github.com/Tctcl/chord-postgres/blob/main/docs/port-chord-1.7.md) – der erste Port: das
+  Paket wurde gegen 1.7.0 geschrieben, die Notiz ist also eine Bestandsaufnahme der SQL-Oberfläche statt eines Deltas.
+  Sie ergab, dass `store/sql.js` über 1.6.0 → 1.7.0 byte-identisch war und dass `store/read-plan.js` am stärksten
+  gewachsen ist, die Datei, die man beobachten sollte.
+- [Die Port-Vorlage](https://github.com/Tctcl/chord-postgres/blob/main/docs/port-chord-template.md) – die Checkliste,
+  der ein Port folgt: die SQL-Erzeuger diffen, die Konstrukt-Tabelle erneut prüfen, die `SqliteDatabase`-Naht diffen,
+  pi-durable diffen, die Gates und das Artefakt laufen lassen, den Peer-Bereich anheben.
+
+Die `docs/dialect.md` im Repository ist die Quelle, aus der die Dialekt-Seite hier kopiert ist; beide bewegen sich mit
+dem Code.
+
+## Upstream
+
+- [`@earendil-works/chord`](https://www.npmjs.com/package/@earendil-works/chord)
+- [`@earendil-works/pi-durable`](https://www.npmjs.com/package/@earendil-works/pi-durable)
+- [`pg`](https://www.npmjs.com/package/pg)
+
+Der Store, sein SQL und `StoreStorage` sind von chord und pi-durable (MIT, © 2026 Earendil Inc.); dieses Paket hängt von
+ihnen ab und liefert keinen ihrer Codes mit. Der Fail-closed-Latch, die Ablehnung eines neueren Schemas, der
+Connection-Kill-Test und das Statement-Budget folgen
+[gscode1/pi-durable-postgres](https://github.com/gscode1/pi-durable-postgres) und
+[tri2820/pi-durable-postgres](https://github.com/tri2820/pi-durable-postgres) (MIT), die diese Probleme zuerst auf der
+`Storage`-Ebene von pi-durable gelöst haben.
