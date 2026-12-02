@@ -1,0 +1,17 @@
+{
+  "slug": "chord-postgres",
+  "name": "chord-postgres",
+  "kind": "package",
+  "tagline": "A PostgreSQL backend for chord's store, so chord apps and pi-durable run on Postgres.",
+  "repo": "Tctcl/chord-postgres",
+  "npm": "chord-postgres",
+  "license": "MIT",
+  "status": "early",
+  "order": 1,
+  "links": [
+    { "label": "Install / Quick start", "href": "docs/getting-started/" },
+    { "label": "API", "href": "docs/api/" },
+    { "label": "GitHub", "href": "https://github.com/Tctcl/chord-postgres" },
+    { "label": "npm", "href": "https://www.npmjs.com/package/chord-postgres" }
+  ]
+}
