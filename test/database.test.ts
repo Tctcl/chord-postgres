@@ -117,6 +117,35 @@ describe('executor', () => {
     ).rejects.toThrow(/inside its own transaction/u)
   })
 
+  it('lets a statement from another async context wait for the transaction', async () => {
+    // The regression a live pi-durable session hit: a turn's commit holds the transaction while another request (a
+    // transcript read, a poll) issues its own statement on the same database. That caller is not inside the transaction
+    // and never deadlocks — the contract's rule is that it waits — so it must not be refused.
+    let release = (): void => undefined
+    let entered = (): void => undefined
+    const opened = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const committing = database.transaction(async (transaction) => {
+      await transaction.run('INSERT INTO txns ("id") VALUES (?)', 4)
+      entered()
+      await held
+      await transaction.run('INSERT INTO txns ("id") VALUES (?)', 5)
+    })
+    await opened
+
+    const concurrent = database.get<{ one: number }>('SELECT 1 AS "one"')
+    await Promise.resolve()
+    release()
+
+    await expect(committing).resolves.toBeUndefined()
+    // Queued behind the commit, not rejected: it answers once the transaction has finished.
+    await expect(concurrent).resolves.toEqual({ one: 1 })
+  })
+
   it('rejects everything after close, and nothing on a second close', async () => {
     const closed = await open()
     await closed.close()

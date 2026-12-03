@@ -12,8 +12,11 @@
  * - **Fail closed.** A connection lost mid-flight latches a permanent failure: the store's in-memory id allocator may
  *   be behind a transaction that did commit, so continuing on a fresh connection could reuse an id.
  * - **No transaction nesting.** Calling the database from inside its own transaction callback rejects with a clear
- *   error instead of queueing behind itself forever.
+ *   error instead of queueing behind itself forever. The check is scoped to that callback's async context: a statement
+ *   another caller issues while a transaction is open is not inside it, and waits its turn on the queue like any other.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import type { SqliteDatabase, SqliteExecutor, SqliteValue } from '@earendil-works/chord/sqlite'
 import { types as pgTypes, Pool } from 'pg'
 import type { PoolClient, QueryResult } from 'pg'
@@ -161,6 +164,20 @@ function resolve(options: PostgresDatabaseOptions): Settings {
   return { schema, statementTimeoutMs, pool, ownsPool: true }
 }
 
+/**
+ * What a call made inside a transaction callback knows about it: which database's transaction it is, and whether that
+ * callback is still running. Scoped with `AsyncLocalStorage` rather than held on the database, so it describes the
+ * caller's async context and not the whole process: a concurrent read from another request is not inside the
+ * transaction, however long the transaction stays open.
+ */
+interface TransactionScope {
+  readonly database: PostgresDatabase
+  active: boolean
+}
+
+/** The transaction whose callback the current async context runs in, if any. */
+const TRANSACTION_CONTEXT = new AsyncLocalStorage<TransactionScope>()
+
 /** The value `pg` binds for one of chord's values (or an array the translator built from one). */
 function bind(value: unknown): unknown {
   if (typeof value === 'bigint') return value.toString()
@@ -172,9 +189,9 @@ function bind(value: unknown): unknown {
 class TransactionExecutor implements SqliteExecutor {
   readonly #database: PostgresDatabase
   readonly #client: PoolClient
-  readonly #scope: { active: boolean }
+  readonly #scope: TransactionScope
 
-  constructor(database: PostgresDatabase, client: PoolClient, scope: { active: boolean }) {
+  constructor(database: PostgresDatabase, client: PoolClient, scope: TransactionScope) {
     this.#database = database
     this.#client = client
     this.#scope = scope
@@ -222,7 +239,6 @@ export class PostgresDatabase implements SqliteDatabase {
   readonly #initialized = new WeakSet<PoolClient>()
   #failure: ConnectionLostError | undefined
   #closed = false
-  #inTransaction = false
 
   private constructor(settings: Settings) {
     this.#settings = settings
@@ -337,7 +353,10 @@ export class PostgresDatabase implements SqliteDatabase {
   #assertUsable(): void {
     if (this.#failure !== undefined) throw this.#failure
     if (this.#closed) throw new ClosedError('the database is closed')
-    if (this.#inTransaction) {
+    // Only a call the transaction's own callback makes is inside that transaction; another caller's statement would
+    // wait on the queue and finish after the commit, so refusing it would fail work the contract allows.
+    const scope = TRANSACTION_CONTEXT.getStore()
+    if (scope !== undefined && scope.database === this && scope.active) {
       throw new ClosedError(
         'a statement was issued on the database inside its own transaction; use the transaction handle it passed',
       )
@@ -492,8 +511,7 @@ export class PostgresDatabase implements SqliteDatabase {
     return this.#queue.hold(async () => {
       this.#assertUsable()
       const client = await this.#connect()
-      const scope = { active: true }
-      this.#inTransaction = true
+      const scope: TransactionScope = { database: this, active: true }
       try {
         await client.query(
           `BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('chord-postgres:${this.#settings.schema}', 0));`,
@@ -501,7 +519,9 @@ export class PostgresDatabase implements SqliteDatabase {
         const transaction = new TransactionExecutor(this, client, scope)
         let result: T
         try {
-          result = await callback(transaction)
+          // The callback runs in its own async context, which is what makes 'inside its own transaction' a property of
+          // the caller rather than of the database object.
+          result = await TRANSACTION_CONTEXT.run(scope, () => callback(transaction))
         } catch (error) {
           scope.active = false
           try {
@@ -523,7 +543,7 @@ export class PostgresDatabase implements SqliteDatabase {
         this.#latchIfConnectionLoss(error)
         throw this.#failure ?? error
       } finally {
-        this.#inTransaction = false
+        scope.active = false
         if (this.#failure === undefined) client.release()
         else client.release(true)
       }

@@ -186,7 +186,9 @@ Two deviations from chord's SQLite adapters, both deliberate:
 
 - **Calling the database from inside its own transaction rejects** (`ClosedError`, "use the transaction handle it
   passed") instead of queueing behind itself for ever. The contract describes the wait; a clear error is better than a
-  hang.
+  hang. "Inside" means the callback's own async context (`AsyncLocalStorage`), not the whole database object: a read
+  another async context issues while a transaction is open — a second request, a poll, another `Session` operation — is
+  not inside it, and waits on the queue until the commit, which is what the contract asks for.
 - **A transaction handle is invalid after its callback settles**, exactly as the contract requires.
 
 ## What it costs
