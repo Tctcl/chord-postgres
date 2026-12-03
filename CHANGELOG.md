@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.1](https://github.com/Tctcl/chord-postgres/compare/v0.1.0...v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **database:** scope the transaction guard to the callback's context ([#9](https://github.com/Tctcl/chord-postgres/issues/9)) ([ac1e8fb](https://github.com/Tctcl/chord-postgres/commit/ac1e8fb5af97e3c5183fe5d6ea961d99450259ee))
+* run upstream-watch on the pinned node ([#4](https://github.com/Tctcl/chord-postgres/issues/4)) ([0db1939](https://github.com/Tctcl/chord-postgres/commit/0db193941b40c6aea99bb4cb804a2548bf5b6a90))
+
+
+### Documentation
+
+* add german versions of the tctcl.de pages ([#8](https://github.com/Tctcl/chord-postgres/issues/8)) ([1430078](https://github.com/Tctcl/chord-postgres/commit/14300789e3e57a7584e41482a980af5fb9fd5d87))
+* add the tctcl.de pages in site/ ([#7](https://github.com/Tctcl/chord-postgres/issues/7)) ([8e5d40b](https://github.com/Tctcl/chord-postgres/commit/8e5d40b81444d09550a394b1b422ad1ca5a5d466))
+
 ## 0.1.0 (2026-11-29)
 
 

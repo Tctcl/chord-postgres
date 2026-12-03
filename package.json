@@ -1,6 +1,6 @@
 {
   "name": "chord-postgres",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PostgreSQL backend for chord's store: run chord apps and pi-durable on Postgres.",
   "keywords": [
     "chord",
