@@ -141,8 +141,10 @@ Versioning is [Semantic Versioning](https://semver.org/). Releases are automated
 2. release-please keeps an open pull request titled `chore(main): release X.Y.Z` containing the version bump and the
    updated `CHANGELOG.md`.
 3. Merge that pull request. release-please tags the commit `vX.Y.Z` and creates the GitHub Release, and the same workflow
-   publishes to npm — with provenance, through npm's Trusted Publishing (OIDC) when the repository is configured for it,
-   or with the `NPM_TOKEN` secret when it is not.
+   publishes to npm with provenance through npm's Trusted Publishing (OIDC). There is no npm token: the npm package's
+   trusted publisher names this repository and `release.yml`.
+4. If a publish fails after the tag exists, run the `release` workflow by hand (Actions → release → Run workflow) with the
+   tag, e.g. `v0.1.1`. It publishes that tag and changes nothing else.
 
 Nobody bumps a version or writes a changelog by hand. A commit that is not a Conventional Commit never reaches the
 changelog and never triggers a version bump.
