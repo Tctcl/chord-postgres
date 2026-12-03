@@ -3,6 +3,13 @@ name: release
 on:
   push:
     branches: [main]
+  # Publishes an existing release tag again, e.g. when the publish step of its release run failed. Nothing is bumped or
+  # tagged: the tag must already exist, and the version in its package.json is what lands on npm.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, e.g. v0.1.1
+        required: true
 
 permissions:
   contents: write
@@ -17,6 +24,7 @@ jobs:
   # creates the GitHub Release. This job never publishes.
   release-please:
     name: release-please
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -34,21 +42,19 @@ jobs:
   publish:
     name: publish
     needs: release-please
-    if: needs.release-please.outputs.released == 'true'
+    if: always() && (needs.release-please.outputs.released == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      # Provenance. npm attests the build with this token, so the published tarball is traceable to this workflow. Without
-      # it, publishing falls back to NPM_TOKEN, which has no attestation.
+      # Trusted Publishing: npm exchanges this OIDC token for a short-lived publish credential bound to this workflow, and
+      # attests the tarball's provenance. There is no long-lived npm token anywhere.
       id-token: write
-    # `env` is where the secret is mapped once, so the publish steps' `if` conditions can read it: the `secrets` context
-    # is not available in a step's `if`.
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
 
       - name: Enable pnpm
         uses: pnpm/action-setup@v6
@@ -66,14 +72,9 @@ jobs:
       - name: Build
         run: pnpm build
 
-      # Trusted Publishing (OIDC) when the repository is configured for it, NPM_TOKEN when it is not. npm prefers a
-      # token over OIDC when one is set, so the two paths are explicit steps rather than one that guesses.
-      - name: Publish with trusted publishing
-        if: env.NPM_TOKEN == ''
-        run: npm publish --provenance --access public
-
-      - name: Publish with a token
-        if: env.NPM_TOKEN != ''
+      # Trusted Publishing only. NODE_AUTH_TOKEN is emptied on purpose: setup-node writes an .npmrc that reads it, and npm
+      # prefers any token it finds over OIDC.
+      - name: Publish
         run: npm publish --provenance --access public
         env:
-          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ''
