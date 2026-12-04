@@ -32,10 +32,11 @@ pnpm add chord-postgres @earendil-works/chord @earendil-works/pi-durable
 chord's store speaks SQLite's dialect through a small executor interface. Two things follow, and they decide the design:
 
 1. **The seam is SQL, so there is a dialect layer.** [`src/dialect.ts`](src/dialect.ts) translates the exact statements
-   chord 1.7.0 generates: placeholders, `INSERT OR REPLACE`, `json_each`, scalar `max`/`min`, `CROSS JOIN … ON`,
-   `STRICT`, `WITHOUT ROWID`, the type names, `PRAGMA encoding`, `sqlite_master`. Every construct is listed in
-   [`docs/dialect.md`](docs/dialect.md), and **anything the translator does not recognise throws** instead of being sent
-   to Postgres. A mis-translated statement writes the wrong row; a refused one fails a test.
+   chord 1.8.0 generates: placeholders, `INSERT OR REPLACE`, `json_each` (the `inArray` idiom, a cached table's
+   read-back, a paged read's list CTE), the unary `+` on a bound limit and on a `where` term, scalar `max`/`min`,
+   `CROSS JOIN … ON`, `GLOB`, `STRICT`, `WITHOUT ROWID`, the type names, `PRAGMA encoding`, `sqlite_master`. Every
+   construct is listed in [`docs/dialect.md`](docs/dialect.md), and **anything the translator does not recognise throws**
+   instead of being sent to Postgres. A mis-translated statement writes the wrong row; a refused one fails a test.
 2. **The contract is a queue, so everything is serialised.** chord's `SqliteDatabase` documentation requires an adapter
    to "queue unrelated operations and other transactions until the transaction finishes", because the store hands out
    raw reads and advances its in-memory `lastSeq` only after `COMMIT`. SQLite serialises everything on one connection;
@@ -208,9 +209,9 @@ statement, and no statement hides behind a savepoint.
 
 ## Limitations
 
-- **The store's SQL dialect is verified, not guaranteed.** The translator handles exactly the statements chord 1.7.0's
-  store generates; a chord release that generates a new construct makes this package throw rather than mis-write. That is
-  the maintenance contract, below.
+- **The store's SQL dialect is verified, not guaranteed.** The translator handles exactly the statements chord 1.8.0's
+  store generates (plus pi-durable 1.8's document-address migration); a chord release that generates a new construct
+  makes this package throw rather than mis-write. That is the maintenance contract, below.
 - **One writer per store.** chord assumes one writer per session: two `openPostgresStore` calls on one schema do not
   corrupt each other's rows (the advisory lock serialises them), but their in-memory `lastSeq`/id-allocator state is
   each store's own, so their metadata row is last-writer-wins. Use one store per schema, and open several *storages* on
@@ -229,18 +230,21 @@ statement, and no statement hides behind a savepoint.
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
+| 0.2.x (next release) | `~1.8.0` | `~1.8.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 
 Every pull request runs the suites against Postgres 16, 17, 18 and 19 (`postgres:<major>-alpine`); the full pipeline,
 including the package smoke test, runs on 19. pi-durable's peer
 dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
-pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.7.0.
+pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.8.0. The peer range is the
+version the suite was run against: 1.8.0's port is [`docs/port-chord-1.8.md`](docs/port-chord-1.8.md).
 
 ## Maintenance
 
-chord's SQL generator is the stable part of the package — `dist/store/sql.js` was byte-identical between 1.6.0 and 1.7.0
-— and chord is young (25 releases in its first twelve weeks), so this package pins the versions it was tested against
-(`~1.7.0`, a tested range) rather than claiming a wide one.
+chord's SQL generator is the stable part of the package — `dist/store/sql.js` changed in 1.8.0 (a bound limit's unary
+plus, the cached read-back, the paged read's arms), and the port re-verified it — and chord is young (25 releases in its
+first twelve weeks), so this package pins the versions it was tested against (`~1.8.0`, a tested range) rather than
+claiming a wide one.
 
 **The assumption this package is maintained on:** the store's SQL generator is re-verified on every chord release, and
 `docs/port-chord-<version>.md` records what changed. The check is a diff of chord's SQL-emitting files plus the suite:
@@ -257,7 +261,7 @@ pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 If a construct moved, the translator throws with the statement in the error, the construct goes into
 [`docs/dialect.md`](docs/dialect.md), and a new `docs/port-chord-*.md` records it. pi-durable releases are checked the same
-way (`StoreStorage` was byte-identical across 1.6.0 → 1.7.0).
+way (`StoreStorage`'s `Storage` interface was unchanged across 1.7.0 → 1.8.0, while its migration gained a `GLOB`).
 
 ## Credits
 

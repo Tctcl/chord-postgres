@@ -28,6 +28,6 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: chord-postgres 0.1.0, chord 1.7.0, Postgres 18
+      placeholder: chord-postgres 0.2.0, chord 1.8.0, Postgres 18
     validations:
       required: false

@@ -52,7 +52,7 @@ export interface Translated {
 /**
  * Every SQLite construct the store's SQL generator uses, what it becomes here, and where in chord it comes from.
  *
- * The `where` column cites chord 1.7.0's `dist/`; `docs/port-chord-<version>.md` re-checks this table against every
+ * The `where` column cites chord 1.8.0's `dist/`; `docs/port-chord-<version>.md` re-checks this table against every
  * chord release, which is the package's stated maintenance contract.
  */
 export const CONSTRUCTS: readonly {
@@ -79,6 +79,31 @@ export const CONSTRUCTS: readonly {
     construct: '`x IN (SELECT value FROM json_each(?))`',
     becomes: '`x = ANY(?::<column type>[])`, bound as a JavaScript array',
     where: '`store/sql.js` (`whereSql`, `inArray`)',
+  },
+  {
+    construct: '`l<N>(value) AS MATERIALIZED (SELECT value FROM json_each(?))`',
+    becomes: 'the same CTE over `jsonb_array_elements_text(?::jsonb)`',
+    where: '`store/read-plan.js` (`PlanShape.armsText`, a page within a listed key)',
+  },
+  {
+    construct: '`x IN (SELECT value FROM l<N> [WHERE value …])`',
+    becomes: 'the same sub-select, each `value` cast to `x`’s kind (`::bigint`, `COLLATE "C"` for text)',
+    where: '`store/read-plan.js` (`PlanShape.armsText`, the arms’ list reads)',
+  },
+  {
+    construct: '`SELECT j.key AS "~at", … FROM json_each(?) AS j JOIN t ON t.k = json_extract(j.value, \'$[n]\')`',
+    becomes: '`jsonb_array_elements(?::jsonb) WITH ORDINALITY AS j(value, ordinality)`, `(j.ordinality - 1)`, `(j.value->>n)::<t.k’s type>`',
+    where: '`store/sql.js` (`getManyColumns`), `store/cache-step.js` (the cached read-back)',
+  },
+  {
+    construct: '`x GLOB \'pre*\'`',
+    becomes: '`x LIKE \'pre%\'` — refused for a pattern with `?`, `[…]`, `%`, `_` or a backslash',
+    where: '`@earendil-works/pi-durable`’s `storage/store/migrations.js` (the document-address candidates)',
+  },
+  {
+    construct: 'a unary `+` on a value (`LIMIT +?`, `+"c" = ?`)',
+    becomes: 'the value itself — SQLite’s no-op plus, which Postgres has for numbers only',
+    where: '`BOUND_LIMIT` (`store/engine.js`, `store/outbox.js`, `store/export.js`, `store/read-plan.js`, `store/sql.js`) and `store/cache-index.js` (`heldConditions`)',
   },
   {
     construct: 'scalar `max(a, b)` / `min(a, b)`',
@@ -332,6 +357,12 @@ export async function translate(sql: string, params: readonly SqliteValue[], loo
   const translation = new Translation(sql, tokenize(sql), [...params], lookup)
   translation.numberPlaceholders()
   await translation.rewriteInArray()
+  translation.rewriteListCtes()
+  await translation.rewriteListReads()
+  await translation.rewriteJsonKeys()
+  translation.rewriteJsonEachTable()
+  translation.rewriteGlob()
+  translation.rewriteUnaryPlus()
   await translation.rewriteInsert()
   translation.rewriteScalarGreatest()
   translation.rewriteCrossJoin()
@@ -466,8 +497,12 @@ class Translation {
         /^\$\d+$/u.test(shape[5].text) &&
         isPunct(shape[6], ')') &&
         isPunct(shape[7], ')')
-      // Anything else after `IN (` is a sub-select chord does not emit; refusing is the whole point of the module.
-      this.#require(isIdiom, 'an `IN (…)` that is not chord’s `json_each` idiom')
+      // Any other sub-select is SQL Postgres also runs (`pi-durable` 1.8's store migration selects its candidates this
+      // way); it is left as it stands, and the rules below and `assertNoResidue` still apply inside it.
+      if (!isIdiom) {
+        from = at + 2
+        continue
+      }
 
       const columnToken = all[at - 1]?.token
       const column = identifierName(columnToken)
@@ -561,6 +596,252 @@ class Translation {
     while (end > 0 && this.#tokens[end - 1]?.kind === 'space') end -= 1
     if (isPunct(this.#tokens[end - 1], ';')) end -= 1
     this.#tokens.splice(end, 0, { kind: 'word', text })
+  }
+
+  /**
+   * The paged read's list CTE (`store/read-plan.js`, the arms of a page within a listed key): SQLite parses the list
+   * once, in `l<N>(value) AS MATERIALIZED (SELECT value FROM json_each(?))`, and every arm reads it. Postgres reads the
+   * same JSON array as text (`jsonb_array_elements_text`), and the list reads cast the text back to their column's kind
+   * (`rewriteListReads`), so `IN` and the narrowing compare as the column does.
+   */
+  rewriteListCtes(): void {
+    for (;;) {
+      const all = marks(this.#tokens)
+      const at = all.findIndex(
+        (mark, index) =>
+          isWord(mark.token, 'JSON_EACH') &&
+          isWord(all[index - 1]?.token, 'FROM') &&
+          isWord(all[index - 2]?.token, 'VALUE') &&
+          isWord(all[index - 3]?.token, 'SELECT') &&
+          isPunct(all[index - 4]?.token, '(') &&
+          isWord(all[index - 5]?.token, 'MATERIALIZED') &&
+          isWord(all[index - 6]?.token, 'AS'),
+      )
+      if (at === -1) return
+
+      const param = all[at + 2]?.token
+      this.#require(
+        isPunct(all[at + 1]?.token, '(') &&
+          param !== undefined &&
+          /^\$\d+$/u.test(param.text) &&
+          isPunct(all[at + 3]?.token, ')'),
+        'a list CTE whose body is not `SELECT value FROM json_each(?)`',
+      )
+      this.#replace(
+        (all[at] as Mark).at,
+        (all[at + 3] as Mark).at + 1,
+        `jsonb_array_elements_text(${(param as Token).text}::jsonb)`,
+      )
+    }
+  }
+
+  /**
+   * The two list reads of that CTE: `x IN (SELECT value FROM l<N> WHERE value …)` casts every `value` to `x`'s kind, so
+   * `IN` and the narrowing compare numbers as numbers and text as chord's code-point order (`COLLATE "C"`).
+   */
+  async rewriteListReads(): Promise<void> {
+    for (;;) {
+      const all = marks(this.#tokens)
+      const at = all.findIndex(
+        (mark, index) =>
+          isWord(mark.token, 'IN') &&
+          isPunct(all[index + 1]?.token, '(') &&
+          isWord(all[index + 2]?.token, 'SELECT') &&
+          isWord(all[index + 3]?.token, 'VALUE') &&
+          isWord(all[index + 4]?.token, 'FROM') &&
+          /^l\d+$/u.test(all[index + 5]?.token.text ?? ''),
+      )
+      if (at === -1) return
+
+      const kind = await this.#columnKind(all, at - 1, 'a list read')
+      const cast = LIST_CASTS[kind]
+      this.#require(cast !== undefined, `a list read on a column of the kind "${kind}"`)
+      let depth = 0
+      let close: Mark | undefined
+      for (let index = at + 1; index < all.length; index += 1) {
+        const mark = all[index] as Mark
+        if (isPunct(mark.token, '(')) depth += 1
+        if (isPunct(mark.token, ')')) {
+          depth -= 1
+          if (depth === 0) {
+            close = mark
+            break
+          }
+        }
+      }
+      this.#require(close !== undefined, 'an `IN (…)` without its closing parenthesis')
+      for (let index = at + 2; index < all.length && (all[index] as Mark).at < (close as Mark).at; index += 1) {
+        const mark = all[index] as Mark
+        if (isWord(mark.token, 'VALUE')) mark.token.text = cast as string
+      }
+    }
+  }
+
+  /**
+   * `json_extract(j.value, '$[n]')` (chord 1.8's cached read-back, `store/sql.js` `getManyColumns`) →
+   * `(j.value->>n)`, cast to the kind of the key column it is compared with. The element is read out of the JSON array
+   * `j.value`; the left side says which type the comparison needs.
+   */
+  async rewriteJsonKeys(): Promise<void> {
+    for (;;) {
+      const all = marks(this.#tokens)
+      const at = all.findIndex((mark) => isWord(mark.token, 'JSON_EXTRACT'))
+      if (at === -1) return
+
+      const alias = anyName(all[at + 2]?.token)
+      const path = all[at + 6]?.token
+      this.#require(
+        isPunct(all[at + 1]?.token, '(') &&
+          alias !== undefined &&
+          isPunct(all[at + 3]?.token, '.') &&
+          isWord(all[at + 4]?.token, 'VALUE') &&
+          isPunct(all[at + 5]?.token, ',') &&
+          path !== undefined &&
+          path.kind === 'string' &&
+          isPunct(all[at + 7]?.token, ')'),
+        'a `json_extract` that is not `json_extract(j.value, \'$[n]\')`',
+      )
+      const element = /^\$\[(\d+)\]$/u.exec((path as Token).text.slice(1, -1))
+      this.#require(element !== null, 'a `json_extract` path that is not one array element')
+      this.#require(isPunct(all[at - 1]?.token, '='), 'a `json_extract` that does not compare to one column')
+      const kind = await this.#columnKind(all, at - 2, 'a JSON key element')
+      const cast = JSON_ELEMENT_CASTS[kind]
+      this.#require(cast !== undefined, `a JSON key element compared with a column of the kind "${kind}"`)
+      this.#replace(
+        (all[at] as Mark).at,
+        (all[at + 7] as Mark).at + 1,
+        `(${alias as string}.value->>${String((element as RegExpExecArray)[1])})${cast as string}`,
+      )
+    }
+  }
+
+  /**
+   * `FROM json_each(?) AS j` (the same cached read-back) → `jsonb_array_elements($n::jsonb) WITH ORDINALITY AS
+   * j(value, ordinality)`: a set of JSON elements with their 1-based positions. `j.key` is then the 0-based position
+   * chord reads back into its array (`store/cache-step.js`), so it becomes `(j.ordinality - 1)`.
+   */
+  rewriteJsonEachTable(): void {
+    for (;;) {
+      const all = marks(this.#tokens)
+      const at = all.findIndex((mark, index) => isWord(mark.token, 'JSON_EACH') && isWord(all[index - 1]?.token, 'FROM'))
+      if (at === -1) return
+
+      const param = all[at + 2]?.token
+      const alias = all[at + 5]
+      const name = anyName(alias?.token)
+      this.#require(
+        isPunct(all[at + 1]?.token, '(') &&
+          param !== undefined &&
+          /^\$\d+$/u.test(param.text) &&
+          isPunct(all[at + 3]?.token, ')') &&
+          isWord(all[at + 4]?.token, 'AS') &&
+          name !== undefined,
+        'a `FROM json_each(?)` that is not the cached read-back’s shape',
+      )
+      const aliasMark = alias as Mark
+      this.#replace(
+        (all[at] as Mark).at,
+        aliasMark.at + 1,
+        `jsonb_array_elements(${(param as Token).text}::jsonb) WITH ORDINALITY AS ${name as string}(value, ordinality)`,
+      )
+
+      for (;;) {
+        const fresh = marks(this.#tokens)
+        const keyAt = fresh.findIndex(
+          (mark, index) =>
+            isWord(mark.token, 'KEY') &&
+            isPunct(fresh[index - 1]?.token, '.') &&
+            anyName(fresh[index - 2]?.token) === name,
+        )
+        if (keyAt === -1) break
+        this.#replace(
+          (fresh[keyAt - 2] as Mark).at,
+          (fresh[keyAt] as Mark).at + 1,
+          `(${name as string}.ordinality - 1)`,
+        )
+      }
+    }
+  }
+
+  /**
+   * `x GLOB 'pre*'` → `x LIKE 'pre%'`: `pi-durable` 1.8's store migration finds Durable's documents by their scope
+   * prefix. Postgres has no `GLOB`; its `LIKE` is case-sensitive as `GLOB` is, and agrees on every pattern without
+   * GLOB's other metacharacters (`?`, `[…]`), which this rule refuses rather than translating.
+   */
+  rewriteGlob(): void {
+    const all = marks(this.#tokens)
+    for (let index = all.length - 1; index >= 0; index -= 1) {
+      const mark = all[index] as Mark
+      if (!isWord(mark.token, 'GLOB')) continue
+      const pattern = all[index + 1]?.token
+      this.#require(pattern !== undefined && pattern.kind === 'string', 'a `GLOB` without a string pattern')
+      const raw = (pattern as Token).text.slice(1, -1).replaceAll("''", "'")
+      this.#require(
+        !/[?[\]\\%_]/u.test(raw),
+        'a `GLOB` pattern with a metacharacter this translator cannot express as a `LIKE` pattern',
+      )
+      const like = raw.replaceAll('*', '%')
+      mark.token.text = 'LIKE'
+      ;(pattern as Token).text = `'${like.replaceAll("'", "''")}'`
+    }
+  }
+
+  /**
+   * A unary `+` on a value — `LIMIT +?` (`BOUND_LIMIT`) and `+"c" = ?` (a `where` term kept off an index) — → the value
+   * itself. SQLite's unary plus is a no-op; Postgres has it for numbers only, so `+"c"` on a `text` column is an error.
+   * A binary `+` has a value on its left and stays.
+   */
+  rewriteUnaryPlus(): void {
+    for (let index = this.#tokens.length - 1; index >= 0; index -= 1) {
+      const token = this.#tokens[index]
+      if (!isPunct(token, '+')) continue
+      const before = this.#previousSignificant(index)
+      const after = this.#nextSignificant(index)
+      const value =
+        after !== undefined &&
+        (after.kind === 'identifier' || after.kind === 'number' || (after.kind === 'punct' && /^\$\d+$/u.test(after.text)))
+      this.#require(value, 'a `+` that starts no value this translator knows')
+      const startsTerm =
+        before === undefined ||
+        isPunct(before, '(') ||
+        isPunct(before, ',') ||
+        (before.kind === 'word' && UNARY_PLUS_BEFORE.has(before.text.toUpperCase()))
+      if (!startsTerm) continue
+      this.#tokens.splice(index, 1)
+    }
+  }
+
+  /** The significant token before `at` in the token list. */
+  #previousSignificant(at: number): Token | undefined {
+    for (let index = at - 1; index >= 0; index -= 1) {
+      const token = this.#tokens[index]
+      if (token !== undefined && significant(token)) return token
+    }
+    return undefined
+  }
+
+  /** The significant token after `at` in the token list. */
+  #nextSignificant(at: number): Token | undefined {
+    for (let index = at + 1; index < this.#tokens.length; index += 1) {
+      const token = this.#tokens[index]
+      if (token !== undefined && significant(token)) return token
+    }
+    return undefined
+  }
+
+  /**
+   * The kind of the column reference `at` names (a quoted identifier, optionally after `alias.`), resolved through the
+   * statement's tables. A column the catalogue cannot describe is refused: the cast would be a guess.
+   */
+  async #columnKind(all: readonly Mark[], at: number, what: string): Promise<ColumnKind> {
+    const column = identifierName(all[at]?.token)
+    this.#require(column !== undefined, `${what} whose column is not a quoted identifier`)
+    const alias = isPunct(all[at - 1]?.token, '.') ? anyName(all[at - 2]?.token) : undefined
+    const table = await this.#lookup(this.#tableOf(alias))
+    this.#require(table !== undefined, `${what} on "${String(column)}", a column of no describable table`)
+    const kind = (table as TableInfo).columns.get(column as string)
+    this.#require(kind !== undefined, `${what} on "${String(column)}", which is no column of that table`)
+    return kind as ColumnKind
   }
 
   /**
@@ -718,7 +999,7 @@ class Translation {
       }
       // `sqlite_master` is *not* refused: the adapter's schema carries a compatibility view of that name, so chord's
       // import check runs unchanged. Every other SQLite-only word means the translator missed a construct.
-      if (isWord(token, 'STRICT', 'WITHOUT', 'JSON_EACH', 'AUTOINCREMENT')) {
+      if (isWord(token, 'STRICT', 'WITHOUT', 'JSON_EACH', 'JSON_EXTRACT', 'GLOB', 'AUTOINCREMENT')) {
         throw new UnsupportedSqlError(this.sql, `the SQLite-only construct \`${token.text}\``)
       }
       if (isWord(token, 'PRAGMA')) {
@@ -727,6 +1008,50 @@ class Translation {
     }
   }
 }
+
+/** The SQL an `IN (SELECT value FROM l<N> …)` reads `value` as, per the kind of the column it compares with. */
+const LIST_CASTS: Readonly<Record<ColumnKind, string | undefined>> = {
+  // chord's text order is code point order, the column's `COLLATE "C"`; the CTE's text column has no such collation.
+  text: '(value COLLATE "C")',
+  bigint: '(value)::bigint',
+  smallint: '(value)::smallint',
+  double: '(value)::double precision',
+  bytea: undefined,
+  other: undefined,
+}
+
+/** The cast a `json_extract` element needs before it is compared with a column of each kind. */
+const JSON_ELEMENT_CASTS: Readonly<Record<ColumnKind, string | undefined>> = {
+  text: '',
+  bigint: '::bigint',
+  smallint: '::smallint',
+  double: '::double precision',
+  bytea: undefined,
+  other: undefined,
+}
+
+/**
+ * The words a unary `+` can follow: a term starts after each. Anywhere else a `+` has a value on its left and is
+ * arithmetic, which Postgres understands as it stands.
+ */
+const UNARY_PLUS_BEFORE = new Set([
+  'LIMIT',
+  'WHERE',
+  'AND',
+  'OR',
+  'NOT',
+  'ON',
+  'HAVING',
+  'THEN',
+  'ELSE',
+  'WHEN',
+  'CASE',
+  'SELECT',
+  'SET',
+  'VALUES',
+  'IN',
+  'BY',
+])
 
 /** The Postgres array type each column kind compares as, for `= ANY($n::T[])`. */
 const ARRAY_TYPES: Readonly<Record<ColumnKind, string | undefined>> = {

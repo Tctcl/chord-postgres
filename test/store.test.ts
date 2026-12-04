@@ -220,6 +220,63 @@ describe('declared tables', () => {
     expect(page.map((row) => row.id)).toEqual([100, 101, 102, 103, 104])
   })
 
+  it('pages within a listed key, as chord 1.8 renders the arms of a page', async () => {
+    // chord 1.8.0's `store/read-plan.js` reads a page that continues within the order's listed leading column as arms
+    // of one statement: every list parsed once in a `MATERIALIZED` CTE, then the arms under the order and the limit
+    // (`LIMIT +?`). Only chord's object layer opens such a read, so the statement is run here through the adapter.
+    await store.commit(
+      ['B', 'a', 'b', 'c'].map((name, at) =>
+        putRow(item, { id: 300 + at, name, ratio: at, alive: true, body: name }),
+      ),
+      fence,
+      context,
+    )
+    const rows = await store.read(
+      async (executor) =>
+        await executor.all<{ id: number; name: string }>(
+          `WITH l0(value) AS MATERIALIZED (SELECT value FROM json_each(?))
+           SELECT * FROM (
+             SELECT t."id", t."name" FROM "app:item" AS t
+               WHERE t."id" >= ? AND (t."name") > ?
+                 AND t."name" IN (SELECT value FROM l0 WHERE value > ?)
+             UNION ALL
+             SELECT t."id", t."name" FROM "app:item" AS t
+               WHERE t."id" >= ? AND t."name" < ?
+           ) ORDER BY "name" ASC LIMIT +?`,
+          JSON.stringify(['B', 'a', 'b']),
+          300,
+          'a',
+          'a',
+          300,
+          'B',
+          10,
+        ),
+      context,
+    )
+    // The narrowing reads text `COLLATE "C"` (the dialect rule), so the arms agree with chord's code-point order: only
+    // `b` passes `value > 'a'` among the listed values, and no row is before `B`. The dialect suite asserts the
+    // `COLLATE "C"` itself; this case proves the whole statement runs and returns the page chord expects.
+    expect(rows.map((row) => row.name)).toEqual(['b'])
+  })
+
+  it('reads keys back as one JSON array, as chord 1.8’s cached tables do', async () => {
+    // chord 1.8.0's `store/sql.js` (`getManyColumns`): the keys bound as one JSON array of key arrays, each row with
+    // its key's 0-based place in it as `"~at"` (`json_each`'s `key`). A key with no row is simply absent.
+    const rows = await store.read(
+      async (executor) =>
+        await executor.all<{ '~at': number; name: string }>(
+          `SELECT j.key AS "~at", t."id", t."name" FROM json_each(?) AS j
+             JOIN "app:item" AS t ON t."id" = json_extract(j.value, '$[0]')`,
+          JSON.stringify([[300], [302], [999]]),
+        ),
+      context,
+    )
+    expect(rows.map((row) => [row['~at'], row.name])).toEqual([
+      [0, 'B'],
+      [1, 'b'],
+    ])
+  })
+
   it('updates rows with the expression writers', async () => {
     await store.commit(
       [
