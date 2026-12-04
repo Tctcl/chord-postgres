@@ -10,10 +10,10 @@ quietly.
 
 ## The dialect is verified, not guaranteed
 
-The translator handles exactly the statements chord 1.7.0's store generates. A chord release that generates a new
-construct makes this package throw `UnsupportedSqlError` rather than mis-write. That is the
-[maintenance contract](../compatibility-and-maintenance/#the-maintenance-assumption), and it is why the peer range is
-pinned to a tested one.
+The translator handles exactly the statements chord 1.8.0's store generates (plus pi-durable 1.8's document-address
+migration). A chord release that generates a new construct makes this package throw `UnsupportedSqlError` rather than
+mis-write. That is the [maintenance contract](../compatibility-and-maintenance/#the-maintenance-assumption), and it is
+why the peer range is pinned to a tested one.
 
 The same holds for SQL you write yourself: DDL passed through `exec` may work, but only the constructs chord emits have
 a rule and a case behind them.

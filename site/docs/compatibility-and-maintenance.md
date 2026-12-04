@@ -9,22 +9,24 @@ sidebar:
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
+| 0.2.x (next release) | `~1.8.0` | `~1.8.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 
 Every pull request runs the suites against Postgres 16, 17, 18 and 19 (`postgres:<major>-alpine`); the full pipeline,
 including the package smoke test, runs on 19.
 
 pi-durable's peer dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
-pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.7.0.
+pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.8.0.
 
 The Node floor is `>= 22.19.0`, from `package.json`'s `engines`. The repository itself develops on Node 26.13.1
 (`.node-version`), which is what the CI gates and the local suites use.
 
 ## The maintenance assumption
 
-chord's SQL generator is the stable part of the package — `dist/store/sql.js` was byte-identical between 1.6.0 and
-1.7.0 — and chord is young (25 releases in its first twelve weeks), so this package pins the versions it was tested
-against rather than claiming a wide range. `~1.7.0` is that tested range, not a guess at what might work.
+chord's SQL generator is the stable part of the package — `dist/store/sql.js` changed in 1.8.0 (a bound limit's unary
+plus, a cached table's read-back, a paged read's arms) and the port re-verified it — and chord is young (25 releases in
+its first twelve weeks), so this package pins the versions it was tested against rather than claiming a wide range.
+`~1.8.0` is that tested range, not a guess at what might work.
 
 **The assumption this package is maintained on:** the store's SQL generator is re-verified on every chord release, and
 `docs/port-chord-<version>.md` records what changed. If I stop doing that, the peer range is wrong — so the range and
@@ -43,14 +45,17 @@ pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
 If a construct moved, the translator throws with the statement in the error, the construct goes into the dialect
-reference, and a new port note records it. pi-durable releases are checked the same way (`StoreStorage` was
-byte-identical across 1.6.0 → 1.7.0).
+reference, and a new port note records it. pi-durable releases are checked the same way (`Storage` was unchanged across
+1.7.0 → 1.8.0, while `StoreStorage`'s migration grew a `GLOB`).
 
 ## Port notes
 
 One note per chord release: what moved, what it cost, and what would have been missed — so the next port starts from
 evidence instead of a fresh diff.
 
+- [Port to chord 1.8.0](https://github.com/Tctcl/chord-postgres/blob/main/docs/port-chord-1.8.md) — the second port:
+  a bound limit's unary `+`, a cached table's read-back (`json_each` + `json_extract`), a paged read's list CTE and arms,
+  pi-durable's `GLOB` migration, and the boundary cases the construct table now names.
 - [Port to chord 1.7.0](https://github.com/Tctcl/chord-postgres/blob/main/docs/port-chord-1.7.md) — the first port: the
   package was written against 1.7.0, so the note is an inventory of the SQL surface rather than a delta. It found that
   `store/sql.js` was byte-identical across 1.6.0 → 1.7.0 and that `store/read-plan.js` grew most, which is the file to

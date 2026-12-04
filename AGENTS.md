@@ -15,8 +15,8 @@ Postgres.
 
 It is MIT licensed, intended to be developed in public, and published to npm as `chord-postgres`.
 
-**Current state:** 0.1.0, written against chord 1.7.0 and pi-durable 1.7.0. The public API is small and intended to stay
-that way; the dialect layer is expected to grow with chord.
+**Current state:** written against chord 1.8.0 and pi-durable 1.8.0 (the 0.1.x line was 1.7.0). The public API is small
+and intended to stay that way; the dialect layer is expected to grow with chord.
 
 ## Non-negotiables
 

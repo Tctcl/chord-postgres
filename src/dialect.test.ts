@@ -137,8 +137,80 @@ describe('inArray', () => {
     await refuses('SELECT "id" FROM "app:item" WHERE "id" IN (SELECT value FROM json_each(?))', 'not JSON', ['nope'])
   })
 
-  it('refuses any other IN sub-select', async () => {
-    await refuses('SELECT "id" FROM "app:item" WHERE "id" IN (SELECT "id" FROM "app:item")', 'not chord')
+  it('leaves another IN sub-select to Postgres', async () => {
+    const sql = 'SELECT "id" FROM "app:item" WHERE "id" IN (SELECT "id" FROM "app:item")'
+    expect((await ok(sql)).text).toBe(sql)
+  })
+
+  it('translates the list CTE and casts each of its reads to the column’s kind', async () => {
+    const text = await ok(
+      `WITH l0(value) AS MATERIALIZED (SELECT value FROM json_each(?))
+       SELECT * FROM (SELECT t."name" FROM "app:item" AS t
+         WHERE t."name" IN (SELECT value FROM l0 WHERE value > ?)
+         UNION ALL SELECT t."name" FROM "app:item" AS t WHERE t."name" > ?)
+       ORDER BY "name" ASC LIMIT +?`,
+      ['["a","m"]', 'a', 'm', 10],
+    )
+    expect(text.text).toContain(
+      'WITH l0(value) AS MATERIALIZED (SELECT value FROM jsonb_array_elements_text($1::jsonb))',
+    )
+    // Text compares in chord's code-point order, which the CTE's own text column has no collation for.
+    expect(text.text).toContain('IN (SELECT (value COLLATE "C") FROM l0 WHERE (value COLLATE "C") > $2)')
+    // SQLite's `LIMIT +?` is SQLite's no-op unary plus.
+    expect(text.text).toContain('LIMIT $4')
+
+    const numeric = await ok(
+      'WITH l0(value) AS MATERIALIZED (SELECT value FROM json_each(?)) SELECT * FROM (SELECT t."id" FROM "app:item" AS t WHERE t."id" IN (SELECT value FROM l0 WHERE value > ?)) ORDER BY "id" ASC LIMIT ?',
+      ['[1,2]', 1, 5],
+    )
+    expect(numeric.text).toContain('IN (SELECT (value)::bigint FROM l0 WHERE (value)::bigint > $2)')
+  })
+
+  it('refuses a list CTE body it does not recognise', async () => {
+    await refuses('SELECT value FROM json_each(?)', 'json_each', ['[1]'])
+  })
+
+  it('reads a cached read-back’s JSON element back with the key column’s type', async () => {
+    const numeric = await ok(
+      `SELECT j.key AS "~at", t."id" FROM json_each(?) AS j JOIN "app:item" AS t ON t."id" = json_extract(j.value, '$[0]')`,
+      ['[[1],[2]]'],
+    )
+    expect(numeric.text).toBe(
+      `SELECT (j.ordinality - 1) AS "~at", t."id" FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS j(value, ordinality) JOIN "app:item" AS t ON t."id" = (j.value->>0)::bigint`,
+    )
+
+    const text = await ok(
+      `SELECT j.key AS "~at", t."name" FROM json_each(?) AS j JOIN "app:item" AS t ON t."name" = json_extract(j.value, '$[1]')`,
+      ['[["a","b"]]'],
+    )
+    expect(text.text).toContain('t."name" = (j.value->>1)')
+    expect(text.text).not.toContain('json_extract')
+  })
+
+  it('refuses a json_extract of another shape', async () => {
+    await refuses(
+      'SELECT json_extract("body", \'$[0]\') AS "x" FROM "app:item"',
+      'a `json_extract` that is not',
+    )
+  })
+
+  it('turns a prefix GLOB into LIKE', async () => {
+    const translated = await ok(
+      `SELECT "id" FROM "app:item" WHERE "name" GLOB 'a*' AND "note" GLOB '*z'`,
+    )
+    expect(translated.text).toBe(`SELECT "id" FROM "app:item" WHERE "name" LIKE 'a%' AND "note" LIKE '%z'`)
+  })
+
+  it('refuses a GLOB pattern LIKE would read differently', async () => {
+    await refuses(`SELECT "id" FROM "app:item" WHERE "name" GLOB 'a?c'`, 'metacharacter')
+    await refuses(`SELECT "id" FROM "app:item" WHERE "name" GLOB '100%'`, 'metacharacter')
+  })
+
+  it('drops SQLite’s unary plus but keeps arithmetic', async () => {
+    const term = await ok('SELECT "id" FROM "app:item" WHERE +"name" = ?', ['a'])
+    expect(term.text).toBe('SELECT "id" FROM "app:item" WHERE "name" = $1')
+    const sum = await ok('SELECT ("id" + ?) AS "sum" FROM "app:item"', [1])
+    expect(sum.text).toBe('SELECT ("id" + $1) AS "sum" FROM "app:item"')
   })
 })
 
@@ -177,7 +249,7 @@ describe('joins and reads', () => {
   })
 
   it('passes the read planner’s shapes through unchanged', async () => {
-    // These are chord 1.7.0's own texts (`store/read-plan.js`): an `exists`, the count, the probe and a row-value page.
+    // These are chord 1.8.0's own texts (`store/read-plan.js`): an `exists`, the count, the probe and a row-value page.
     const exists = await ok(
       'SELECT t."id" FROM "app:item" AS t WHERE EXISTS (SELECT 1 FROM "app:item" AS e0 WHERE e0."id" = t."id")',
     )
@@ -287,7 +359,7 @@ describe('conformance of the tokenizer', () => {
   it('documents every construct it handles', () => {
     // The table in `docs/dialect.md` is generated from this list, so a construct the translator learns without a
     // documented entry fails here.
-    expect(CONSTRUCTS.length).toBeGreaterThanOrEqual(18)
+    expect(CONSTRUCTS.length).toBeGreaterThanOrEqual(23)
     for (const construct of CONSTRUCTS) {
       expect(construct.construct.length).toBeGreaterThan(0)
       expect(construct.becomes.length).toBeGreaterThan(0)

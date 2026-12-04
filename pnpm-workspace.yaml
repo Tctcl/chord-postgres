@@ -4,3 +4,14 @@
 allowBuilds:
   protobufjs: false
   esbuild: false
+# pnpm 12's supply-chain policy holds back a release younger than its minimum release age unless it is excluded here.
+# chord and pi-durable are what this package exists for: their 1.8.0 is pinned and tested on purpose, and the pi-*
+# packages ship with them, so the whole release is excluded until it ages past the policy (pnpm added these entries
+# when the versions were installed; drop them once the release is old enough).
+minimumReleaseAgeExclude:
+  - '@earendil-works/chord@1.8.0'
+  - '@earendil-works/pi-ai@1.8.0'
+  - '@earendil-works/pi-codemode@1.8.0'
+  - '@earendil-works/pi-durable@1.8.0'
+  - '@earendil-works/pi-schema@1.8.0'
+  - '@earendil-works/pi-telemetry@1.8.0'

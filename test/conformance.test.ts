@@ -1,7 +1,7 @@
 /**
  * pi-durable's own storage conformance suite, run through `postgresStorage`.
  *
- * The suite is the ecosystem's only storage contract test: 33 cases covering commits, refusals, pagination, task
+ * The suite is the ecosystem's only storage contract test: 32 cases covering commits, refusals, pagination, task
  * leases, document history and cursors. `StoreStorage` passes it on SQLite; this file proves the same `Storage` passes
  * it when the chord store underneath lives in Postgres.
  */

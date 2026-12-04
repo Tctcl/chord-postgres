@@ -10,8 +10,9 @@ Korrektur wartet.
 
 ## Der Dialekt ist geprüft, nicht garantiert
 
-Der Übersetzer behandelt genau die Statements, die der Store von chord 1.7.0 erzeugt. Ein chord-Release, das ein neues
-Konstrukt erzeugt, lässt dieses Paket `UnsupportedSqlError` werfen, statt falsch zu schreiben. Das ist der
+Der Übersetzer behandelt genau die Statements, die der Store von chord 1.8.0 erzeugt (plus die
+Dokument-Adress-Migration von pi-durable 1.8). Ein chord-Release, das ein neues Konstrukt erzeugt, lässt dieses Paket
+`UnsupportedSqlError` werfen, statt falsch zu schreiben. Das ist der
 [Pflegevertrag](../compatibility-and-maintenance/#die-annahme-hinter-der-pflege), und deshalb ist der Peer-Bereich auf
 einen getesteten festgelegt.
 
