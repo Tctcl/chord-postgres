@@ -54,6 +54,6 @@ body:
     attributes:
       label: Versions
       description: chord-postgres, @earendil-works/chord, @earendil-works/pi-durable, Node, and the Postgres server.
-      placeholder: chord-postgres 0.2.0, chord 1.8.0, pi-durable 1.8.0, Node 26.13.1, Postgres 18
+      placeholder: chord-postgres 0.3.0, chord 1.9.1, pi-durable 1.9.1, Node 26.15.0, Postgres 18
     validations:
       required: true
