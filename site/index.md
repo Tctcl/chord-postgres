@@ -15,7 +15,7 @@ and pi-durable gets a `Storage` in one call (`chord-postgres/pi-durable`), becau
 ## Why this shape
 
 chord's store speaks SQLite's dialect through a small executor interface, so the seam between chord and this package is
-SQL. That makes the translation explicit and testable: `src/dialect.ts` translates the exact statements chord 1.8.0
+SQL. That makes the translation explicit and testable: `src/dialect.ts` translates the exact statements chord 1.9.1
 generates, every construct is listed in the reference, and anything it does not recognise throws instead of being sent
 to Postgres. A mis-translated statement writes the wrong row; a refused one fails a test.
 
@@ -69,7 +69,8 @@ is all there is to do. `postgresDatabase(options)` is the third door, for a host
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
-| 0.2.x (next release) | `~1.8.0` | `~1.8.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
+| 0.3.x | `~1.9.0` | `~1.9.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
+| 0.2.x | `~1.8.0` | `~1.8.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.1.x | `~1.7.0` | `~1.7.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 
 Every pull request runs the suites against Postgres 16, 17, 18 and 19; the full pipeline, including the package smoke
@@ -77,7 +78,7 @@ test, runs on 19.
 
 ## What it does not do
 
-- The dialect layer is verified against chord 1.8.0's SQL, not against arbitrary SQLite. A chord release that emits a
+- The dialect layer is verified against chord 1.9.1's SQL, not against arbitrary SQLite. A chord release that emits a
   new construct makes this package throw until the construct is translated.
 - One store per schema. Several stores over one schema do not corrupt each other's rows, but their metadata row is
   last-writer-wins; open several storages on one store instead.
