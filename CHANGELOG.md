@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/Tctcl/chord-postgres/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** the peer range moves to ~1.9.0; chord and pi-durable 1.8 are no longer supported.
+
+### Features
+
+* **deps:** support chord and pi-durable 1.9 ([#14](https://github.com/Tctcl/chord-postgres/issues/14)) ([73feeed](https://github.com/Tctcl/chord-postgres/commit/73feeedc7c15b36ae9c582d69816eccabd1e97c6)), closes [#13](https://github.com/Tctcl/chord-postgres/issues/13)
+
 ## [0.2.0](https://github.com/Tctcl/chord-postgres/compare/v0.1.1...v0.2.0) (2026-12-04)
 
 
