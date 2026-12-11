@@ -119,7 +119,7 @@ row and nothing notices.
 
 ## A new chord or pi-durable release
 
-The package pins the versions it was tested against, so a release is a deliberate act. `docs/port-chord-1.8.md` has the
+The package pins the versions it was tested against, so a release is a deliberate act. `docs/port-chord-template.md` has the
 checklist: diff chord's SQL-emitting files, re-check the construct table, diff the `SqliteDatabase` seam and pi-durable's
 `Storage` interface, run the gates and the smoke test, then record the result in a new `docs/port-chord-<version>.md`.
 
