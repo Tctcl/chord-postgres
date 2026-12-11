@@ -19,7 +19,7 @@ including the package smoke test, runs on 19.
 pi-durable's peer dependency is optional: the root entry needs only chord. The subpath `chord-postgres/pi-durable` needs
 pi-durable, and it imports `@earendil-works/pi-durable/storage/store`, which exists in 1.9.1.
 
-The Node floor is `>= 22.19.0`, from `package.json`'s `engines`. The repository itself develops on Node 26.13.1
+The Node floor is `>= 22.19.0`, from `package.json`'s `engines`. The repository itself develops on Node 26.15.0
 (`.node-version`), which is what the CI gates and the local suites use.
 
 ## The maintenance assumption

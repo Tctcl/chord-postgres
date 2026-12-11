@@ -53,7 +53,7 @@ The pages on tctcl.de come from `site/`; contract:
 <https://github.com/Tctcl/tctcl.de/blob/main/docs/project-contract.md>. They render on the site and are never part of the
 npm package: `package.json`'s `files` list does not include `site/`, keep it that way.
 
-Runtime: Node `26.13.1` (`.node-version`), pnpm `12.16.1` (`packageManager`). Both pinned; do not bump one without the
+Runtime: Node `26.15.0` (`.node-version`), pnpm `12.29.0` (`packageManager`). Both pinned; do not bump one without the
 other.
 
 ## Commands

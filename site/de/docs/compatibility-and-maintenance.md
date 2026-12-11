@@ -21,7 +21,7 @@ pi-durables Peer-Abhängigkeit ist optional: der Root-Einstiegspunkt braucht nur
 1.9.1 gibt.
 
 Die Node-Untergrenze ist `>= 22.19.0`, aus `engines` in `package.json`. Das Repository selbst entwickelt auf Node
-26.13.1 (`.node-version`), das ist es, was die CI-Gates und die lokalen Suites verwenden.
+26.15.0 (`.node-version`), das ist es, was die CI-Gates und die lokalen Suites verwenden.
 
 ## Die Annahme hinter der Pflege
 
