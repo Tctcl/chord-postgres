@@ -16,7 +16,7 @@ pi-durables eigenes `StoreStorage` ein `Storage` über einem chord-Store ist –
 
 chords Store spricht SQLites Dialekt über eine kleine Executor-Schnittstelle; die Naht zwischen chord und diesem Paket
 ist also SQL. Das macht die Übersetzung explizit und testbar: `src/dialect.ts` übersetzt genau die Statements, die chord
-1.10.0 erzeugt, jedes Konstrukt steht in der Referenz, und was die Schicht nicht kennt, wirft, statt an Postgres
+1.11.0 erzeugt, jedes Konstrukt steht in der Referenz, und was die Schicht nicht kennt, wirft, statt an Postgres
 weitergereicht zu werden. Ein falsch übersetztes Statement schreibt die falsche Zeile; ein abgelehntes lässt einen Test
 fehlschlagen.
 
@@ -72,6 +72,7 @@ const store2 = await openStore(await postgresBackend({ connection: process.env.D
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
+| 0.5.x | `~1.11.0` | `~1.11.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.4.x | `~1.10.0` | `~1.10.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.3.x | `~1.9.0` | `~1.9.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.2.x | `~1.8.0` | `~1.8.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
@@ -82,7 +83,7 @@ Paket-Smoke-Tests, läuft auf 19.
 
 ## Was es nicht macht
 
-- Die Dialektschicht ist gegen den SQL-Code von chord 1.10.0 geprüft, nicht gegen beliebiges SQLite. Ein chord-Release,
+- Die Dialektschicht ist gegen den SQL-Code von chord 1.11.0 geprüft, nicht gegen beliebiges SQLite. Ein chord-Release,
   das ein neues Konstrukt erzeugt, lässt dieses Paket werfen, bis das Konstrukt übersetzt ist.
 - Ein Store pro Schema. Mehrere Stores auf einem Schema beschädigen die Zeilen des jeweils anderen nicht, aber ihre
   Metadaten-Zeile gilt nach dem Prinzip „wer zuletzt schreibt, gewinnt“; öffne stattdessen mehrere Storages auf einem

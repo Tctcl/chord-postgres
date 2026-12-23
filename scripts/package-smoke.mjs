@@ -59,10 +59,10 @@ writeFileSync(
       type: 'module',
       dependencies: {
         'chord-postgres': `file:${basename(tarball)}`,
-        '@earendil-works/chord': '1.10.0',
-        '@earendil-works/pi-durable': '1.10.0',
+        '@earendil-works/chord': '1.11.0',
+        '@earendil-works/pi-durable': '1.11.0',
         // Only the smoke project needs a model catalog to open a Harness; it makes no request.
-        '@earendil-works/pi-ai': '1.10.0',
+        '@earendil-works/pi-ai': '1.11.0',
       },
     },
     null,
