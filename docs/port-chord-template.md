@@ -9,12 +9,15 @@ The work itself:
 1. **Diff the SQL emitters.** A change in these files is a change to this package:
 
    ```bash
-   npm pack @earendil-works/chord@<old> --pack-destination /tmp/old
-   npm pack @earendil-works/chord@<new> --pack-destination /tmp/new
+   old=<old> new=<new> d=$(mktemp -d)
+   for pkg in chord pi-durable; do for v in $old $new; do
+     mkdir -p $d/$pkg-$v
+     curl -fsS https://registry.npmjs.org/@earendil-works/$pkg/-/$pkg-$v.tgz | tar -xz -C $d/$pkg-$v
+   done; done
    for file in store/sql.js store/schema.js store/engine.js store/read-plan.js store/table-writes.js \
                store/catalog.js store/outbox.js store/import.js store/export.js store/apply-batch.js \
                store/host-data.js store/store.js sqlite/migrations.js; do
-     diff -u /tmp/old/package/dist/$file /tmp/new/package/dist/$file
+     diff -u $d/chord-$old/package/dist/$file $d/chord-$new/package/dist/$file
    done
    ```
 

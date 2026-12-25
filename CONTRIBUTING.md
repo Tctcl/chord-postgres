@@ -67,7 +67,7 @@ feat/short-lived-topic ──squash──► main ──► release PR ──►
 ```
 
 1. Branch from `main` with a short-lived, prefixed name: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`.
-2. Open a pull request. `main` requires two checks: `gates` and `commits`.
+2. Open a pull request. `main` requires the `gates` check, and `commits` must be green too.
 3. Merge with **squash**. The pull request title becomes the single commit on `main`, which is why it must be a valid
    Conventional Commit. Delete the branch.
 4. `main` must always be releasable. Do not merge knowingly broken code.

@@ -68,8 +68,8 @@ DATABASE_URL=… pnpm smoke          # pack, install the tarball, commit one ent
 pnpm test:watch                    # never exits; never run it in CI
 ```
 
-The Postgres suites use `DATABASE_URL`, falling back to `postgres://test:test@127.0.0.1:55501/tlabs_test`. Every test
-file creates its own schema (`c_<random>`) and drops it; nothing outside those schemas is touched, ever.
+The Postgres suites use `DATABASE_URL`, falling back to `postgres://test:test@127.0.0.1:55501/chord_test`, the disposable
+container CONTRIBUTING.md starts (`docker start chord-postgres-test` brings it back). Every test file creates its own schema (`c_<random>`) and drops it; nothing outside those schemas is touched, ever.
 
 ## TypeScript style
 
@@ -118,6 +118,43 @@ file creates its own schema (`c_<random>`) and drops it; nothing outside those s
 - Never commit build output (`dist/`), `node_modules/` or `*.tsbuildinfo`; they are ignored — keep them ignored.
 - Do not rewrite published history or force-push shared branches.
 - Never bump a version or hand-write a changelog entry: release-please derives both from the commits.
+
+## Keeping it up to date
+
+This package is maintained on its own: it follows chord and pi-durable, not any one app that uses it. A session that has
+no other task starts here.
+
+**See what is due**
+
+```bash
+git switch main && git pull --ff-only
+gh issue list && gh pr list                                  # an open `upstream` issue means a port is due
+gh run list -L 5                                             # gates, release and upstream-watch should be green
+curl -s https://registry.npmjs.org/@earendil-works/chord/latest | grep -o '"version":"[^"]*"'
+```
+
+`npm` refuses to run inside this checkout (`devEngines` names pnpm), hence `curl`. `upstream-watch.yml` makes the same
+comparison daily and opens the issue; Renovate opens the pull request that moves the versions.
+
+**Port a chord or pi-durable release**
+
+1. Follow `docs/port-chord-template.md` and record the result in `docs/port-chord-<version>.md`. Do this even when nothing
+   seems to have changed: a green suite does not show that chord emits no new SQL.
+2. Move the versions together: both peers and both devDependencies in `package.json`, the exclusions in
+   `pnpm-workspace.yaml`, and the three versions `scripts/package-smoke.mjs` installs.
+3. Move the prose. `git grep -nF '<old version>' -- . ':!CHANGELOG.md' ':!pnpm-lock.yaml' ':!docs/port-*'` lists it: this
+   file, the README, and `site/` in English **and** German. Add a row to each compatibility table; keep the old rows.
+4. A new peer range is breaking for users. Title the pull request `feat(deps)!: support chord and pi-durable <x.y>` and
+   end the squash commit with a `BREAKING CHANGE:` footer, which bumps the minor version before 1.0.0.
+5. Say so in that footer when the new release changes the stored schema so that the old one refuses the database.
+
+**Other updates.** Renovate groups the npm updates and Dependabot the GitHub Actions; both need green `gates`. Node and
+pnpm move by hand and together: `.node-version`, `devEngines` and `packageManager` in `package.json`, this file and
+CONTRIBUTING.md.
+
+**Release.** release-please keeps the release pull request open. Merging it publishes to npm, which cannot be undone, so
+only the owner decides that. If it is behind `main`, `gh pr update-branch <number>` brings it up to date. Afterwards check
+that the `release` run is green and npm serves the version; the tarball can answer 404 for a few minutes.
 
 ## Working with AI agents
 
