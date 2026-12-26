@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/Tctcl/chord-postgres/compare/v0.5.0...v0.6.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** the peer ranges are now ~1.12.0 for @earendil-works/chord and @earendil-works/pi-durable; 1.11.x needs chord-postgres 0.5.x.
+
+### Features
+
+* **deps:** support chord and pi-durable 1.12 ([#25](https://github.com/Tctcl/chord-postgres/issues/25)) ([09ae6c1](https://github.com/Tctcl/chord-postgres/commit/09ae6c121594bd837f28cae75480cc490f3b33cf))
+
+
+### Documentation
+
+* make the repository maintainable on its own ([#23](https://github.com/Tctcl/chord-postgres/issues/23)) ([2bb2702](https://github.com/Tctcl/chord-postgres/commit/2bb2702ac526f5dc0561d1355064bb1fd0f21f97))
+
 ## [0.5.0](https://github.com/Tctcl/chord-postgres/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
