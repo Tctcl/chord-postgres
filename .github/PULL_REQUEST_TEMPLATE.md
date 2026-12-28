@@ -19,6 +19,6 @@ new construct in docs/dialect.md in the same pull request.
 
 - [ ] The pull request title is a Conventional Commit (`feat(dialect): …`) — it becomes the commit on `main`
 - [ ] `pnpm typecheck && pnpm lint && pnpm test && pnpm build` passes locally
-- [ ] Documentation updated in the same change (README, `docs/dialect.md`) if a construct, option or export changed
+- [ ] Documentation updated in the same change (`site/docs` and `site/de/docs`, `docs/dialect.md`) if a construct, option or export changed
 - [ ] No secrets, credentials or connection strings are included
 - [ ] The change is one logical change; unrelated refactors are left out or split off

@@ -1,18 +1,23 @@
 {
   "name": "chord-postgres",
   "version": "0.6.0",
-  "description": "PostgreSQL backend for chord's store: run chord apps and pi-durable on Postgres.",
+  "description": "Postgres storage for pi-durable and chord: keep durable agents, conversations and tasks in PostgreSQL.",
   "keywords": [
-    "chord",
     "pi-durable",
+    "chord",
+    "pi",
     "postgres",
     "postgresql",
-    "durable",
-    "store"
+    "pg",
+    "storage",
+    "storage-adapter",
+    "durable-execution",
+    "ai-agents",
+    "agents"
   ],
   "license": "MIT",
   "author": "Luke Hohlin (tctcl)",
-  "homepage": "https://github.com/Tctcl/chord-postgres#readme",
+  "homepage": "https://tctcl.dev/chord-postgres",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Tctcl/chord-postgres.git"

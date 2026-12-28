@@ -63,6 +63,12 @@ Postgres truncates a longer identifier silently, which would merge two tables, s
 name or table name fails at declaration: for pi-durable, `owner` is capped at 38 characters, because the longest name it
 declares is `<owner>:entries:conversation`.
 
+## Indexed text is limited to about 2,700 bytes
+
+Postgres refuses an index entry larger than 2,704 bytes, and SQLite has no such limit. It applies to every column of a
+table's key or index together: ids, document kinds and keys, and pi-durable's `requestId`. A longer value fails the
+commit, and nothing is stored. Message texts and other payloads are not indexed and not affected.
+
 ## Nested `transaction` calls hang unless they use the handle
 
 Calling the database from inside its own transaction rejects with `ClosedError` instead of queueing behind itself, which

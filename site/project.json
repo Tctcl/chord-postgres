@@ -2,7 +2,7 @@
   "slug": "chord-postgres",
   "name": "chord-postgres",
   "kind": "package",
-  "tagline": "A PostgreSQL backend for chord's store, so chord apps and pi-durable run on Postgres.",
+  "tagline": "Postgres storage for pi-durable and chord. Keep your agents' conversations and state in your own database.",
   "repo": "Tctcl/chord-postgres",
   "npm": "chord-postgres",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "order": 1,
   "i18n": {
     "de": {
-      "tagline": "Ein PostgreSQL-Backend für chords Store, damit chord-Apps und pi-durable auf Postgres laufen."
+      "tagline": "Postgres-Storage für pi-durable und chord. Die Konversationen und der Zustand deiner Agents liegen in deiner Datenbank."
     }
   },
   "links": [

@@ -1,78 +1,61 @@
 ---
 title: chord-postgres
-description: Ein PostgreSQL-Backend für chords Store, damit chord-Apps und pi-durable auf Postgres laufen.
+description: Postgres-Storage für pi-durable und chord. Konversationen, Tasks und Zustand deiner Agents liegen in deiner eigenen Datenbank.
 ---
 
-chord-postgres gibt chords Store ein PostgreSQL-Backend. chord betreibt seinen Store auf jeder `SqliteDatabase` – fünf
-asynchrone SQL-Methoden plus `transaction` und `close`, und genauso hängt sein Cloudflare-Durable-Object-Backend daran –
-und dieses Paket liefert diese Schnittstelle über [node-postgres](https://node-postgres.com), in einer in sich
-geschlossenen SQL-Dialektschicht.
-
-Darauf bekommen chord-Apps ihre deklarierten Tabellen, die Dokumenten-Engine, die Outbox und `export`/`import` auf
-Postgres, und pi-durable bekommt einen `Storage` mit einem einzigen Aufruf (`chord-postgres/pi-durable`), weil
-pi-durables eigenes `StoreStorage` ein `Storage` über einem chord-Store ist – an pi-durable ändert sich nichts.
-
-## Warum diese Form
-
-chords Store spricht SQLites Dialekt über eine kleine Executor-Schnittstelle; die Naht zwischen chord und diesem Paket
-ist also SQL. Das macht die Übersetzung explizit und testbar: `src/dialect.ts` übersetzt genau die Statements, die chord
-1.12.0 erzeugt, jedes Konstrukt steht in der Referenz, und was die Schicht nicht kennt, wirft, statt an Postgres
-weitergereicht zu werden. Ein falsch übersetztes Statement schreibt die falsche Zeile; ein abgelehntes lässt einen Test
-fehlschlagen.
-
-Der Vertrag ist außerdem eine Queue: chord verlangt von einem Adapter, dass er unabhängige Operationen und andere
-Transaktionen serialisiert, bis eine Transaktion abgeschlossen ist, weil der Store rohe Reads herausgibt und sein
-`lastSeq` im Speicher erst nach `COMMIT` weiterzählt. Dieser Adapter macht es mit einer Verbindung und einer
-Queue. Dieselbe Verbindung hält einen Lock auf das Schema, ein zweiter Store wird also abgelehnt, statt dieselben IDs zu
-vergeben.
+chord-postgres speichert die Konversationen, Tasks und den Zustand deiner pi-durable-Agents in Postgres, also in der
+Datenbank, die du ohnehin betreibst, sicherst und überwachst. Du musst keinen eigenen Storage-Adapter schreiben.
+chord-Apps ohne pi-durable bekommen dasselbe.
 
 ## Installation
 
 ```bash
-pnpm add chord-postgres @earendil-works/chord @earendil-works/pi-durable
-# npm install chord-postgres @earendil-works/chord @earendil-works/pi-durable
+npm install chord-postgres @earendil-works/chord @earendil-works/pi-durable
 ```
 
-pi-durable ist optional: der Root-Einstiegspunkt braucht nur chord, und nur der Subpath `chord-postgres/pi-durable`
-importiert pi-durable.
-
-## pi-durable in einem Aufruf
+## Mit pi-durable
 
 ```ts
-import { postgresStorage } from 'chord-postgres/pi-durable'
-import { Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import { Harness } from '@earendil-works/pi-durable'
+import { postgresStorage } from 'chord-postgres/pi-durable'
 
 const storage = await postgresStorage({ connection: process.env.DATABASE_URL, owner: 'my-app' }, context)
 const harness = await Harness.open(storage, { registry, models }, context)
+harness.resume()
 ```
 
-Das ist das ganze Setup. `storage.close(context)` (was `harness.close(context)` aufruft) schließt den Store und mit ihm
-die Verbindung.
+Das ist das ganze Setup. Die Tabellen entstehen beim ersten Start, und `harness.close(context)` schließt auch die
+Verbindung. Das [Beispiel](https://github.com/Tctcl/chord-postgres/tree/main/examples/pi-durable) läuft mit Docker und
+braucht keinen API-Key.
 
-## chord
+## Mit chord
 
 ```ts
-import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { openStore, defineTable, int, str } from '@earendil-works/chord'
+import { openPostgresStore } from 'chord-postgres'
 
-// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
-
-// or wire chord yourself
-const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` und `importStore` schließen das Backend, das sie bekommen; ein so geöffneter Store besitzt also seine Verbindung:
-`store.close` ist alles, was zu tun bleibt. `postgresDatabase(options)` ist die dritte Tür, für einen Host, der die rohe
-`SqliteDatabase` will.
+pi-durable ist hier optional: Nur `chord-postgres/pi-durable` importiert es.
+
+## Bevor du es produktiv einsetzt
+
+- **Ein Prozess schreibt zur selben Zeit in einen Store.** Ein zweiter bekommt `StoreInUseError`; mit `readOnly` kann er
+  zuschauen.
+- **Deploys stoppen zuerst den alten Prozess.** Der neue wartet mit `waitForOwnerMs` auf ihn.
+- **Eine verlorene Verbindung ist für den Store endgültig.** Schließe ihn und öffne ihn neu, wie im
+  [Rezept zum Wiederherstellen](./docs/recovery/).
+- **Verbinde dich direkt oder über einen Session-Pooler**, nicht über PgBouncer im Transaktionsmodus.
+
+Die vollständige Liste steht unter [Grenzen](./docs/limitations/).
 
 ## Kompatibilität
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
-| 0.6.x | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
+| ab 0.6.x | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.5.x | `~1.11.0` | `~1.11.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.4.x | `~1.10.0` | `~1.10.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.3.x | `~1.9.0` | `~1.9.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
@@ -81,18 +64,6 @@ const store2 = await openStore(await postgresBackend({ connection: process.env.D
 
 Jeder Pull Request fährt die Test-Suites gegen Postgres 16, 17, 18 und 19; die komplette Pipeline, inklusive des
 Paket-Smoke-Tests, läuft auf 19.
-
-## Was es nicht macht
-
-- Die Dialektschicht ist gegen den SQL-Code von chord 1.12.0 geprüft, nicht gegen beliebiges SQLite. Ein chord-Release,
-  das ein neues Konstrukt erzeugt, lässt dieses Paket werfen, bis das Konstrukt übersetzt ist.
-- Ein Besitzer pro Schema. Ein zweiter Store wird mit `StoreInUseError` abgelehnt; ein zweiter Prozess kann mit
-  `readOnly` zuschauen.
-- Die Server-Encoding der Datenbank muss UTF-8 sein, weil chords Textvergleich die Code-Point-Reihenfolge ist und
-  `COLLATE "C"` genau die reproduziert.
-- Eine verlorene Verbindung ist für dieses Datenbankobjekt endgültig. Es rastet ein, und du öffnest ein neues.
-
-Die vollständige Liste steht unter [Grenzen](./docs/limitations/).
 
 ## Doku
 

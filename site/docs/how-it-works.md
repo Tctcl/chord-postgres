@@ -157,6 +157,11 @@ Measured on `test/statement-budget.test.ts` against Postgres 18 on localhost:
 The overhead is flat: three statements per transaction plus one per row written. Nothing asks the catalogue per
 statement, and no statement hides behind a savepoint.
 
+## Why `pg`
+
+`pg` (node-postgres) is the standard Node driver for Postgres, and most tools around Postgres in Node expect it. Its
+per-query `types` hook turns Postgres' `int8` into a JavaScript number without changing a global parser in your process.
+
 ## Files
 
 - [`src/database.ts`](https://github.com/Tctcl/chord-postgres/blob/main/src/database.ts) — the interface,

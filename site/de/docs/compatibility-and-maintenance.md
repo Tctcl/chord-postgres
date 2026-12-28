@@ -9,7 +9,7 @@ sidebar:
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
-| 0.6.x | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
+| ab 0.6.x | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.5.x | `~1.11.0` | `~1.11.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.4.x | `~1.10.0` | `~1.10.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |
 | 0.3.x | `~1.9.0` | `~1.9.0` (optional) | 16 … 19 (alle in CI getestet) | ≥ 22.19 |

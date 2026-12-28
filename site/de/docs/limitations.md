@@ -67,6 +67,13 @@ Postgres kürzt einen längeren Identifier still, was zwei Tabellen zu einer ver
 ihn ab. Ein längerer Owner- oder Tabellenname scheitert schon bei der Deklaration: bei pi-durable ist `owner` auf 38
 Zeichen begrenzt, weil der längste Name, den es deklariert, `<owner>:entries:conversation` ist.
 
+## Indizierter Text ist auf etwa 2.700 Byte begrenzt
+
+Postgres lehnt einen Indexeintrag über 2.704 Byte ab, SQLite kennt keine solche Grenze. Sie gilt für alle Spalten eines
+Schlüssels oder Index zusammen: IDs, Arten und Schlüssel von Dokumenten und die `requestId` von pi-durable. Ein längerer
+Wert lässt den Commit scheitern, und nichts wird gespeichert. Nachrichtentexte und andere Inhalte sind nicht indiziert
+und nicht betroffen.
+
 ## Verschachtelte `transaction`-Aufrufe hängen, wenn sie nicht das Handle nehmen
 
 Die Datenbank aus ihrer eigenen Transaktion heraus aufzurufen, wird mit `ClosedError` abgelehnt, statt sich selbst hinten

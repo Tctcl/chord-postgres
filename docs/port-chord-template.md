@@ -39,7 +39,7 @@ The work itself:
    DATABASE_URL=… pnpm smoke
    ```
 
-6. **Bump the peer range** in `package.json` to the tested range, update the compatibility table in the README, and
+6. **Bump the peer range** in `package.json` to the tested range, update the compatibility tables in the README and in `site/`, and
    record the result below.
 
 ## Record

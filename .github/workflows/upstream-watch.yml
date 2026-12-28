@@ -46,7 +46,7 @@ jobs:
 
           title="Upstream release: port chord-postgres"
           existing=$(gh issue list --state open --label upstream --search "in:title \"$title\"" --json number -q '.[0].number')
-          body="New upstream versions are out:"$'\n\n'"$behind"$'\n'"Checklist:"$'\n'"- [ ] Merge or update Renovate's **upstream chord and pi-durable** PR and make CI green (conformance 33/33 included)"$'\n'"- [ ] Diff chord's SQL generator (\`dist/store/sql.js\`) and \`read-plan.js\` against the previous version; extend the dialect for anything new"$'\n'"- [ ] Add \`docs/port-chord-<version>.md\` from the template"$'\n'"- [ ] Update the compatibility table in the README"$'\n'"- [ ] Release (merge the release-please PR)"
+          body="New upstream versions are out:"$'\n\n'"$behind"$'\n'"Checklist:"$'\n'"- [ ] Merge or update Renovate's **upstream chord and pi-durable** PR and make CI green (conformance suite included)"$'\n'"- [ ] Diff chord's SQL generator (\`dist/store/sql.js\`) and \`read-plan.js\` against the previous version; extend the dialect for anything new"$'\n'"- [ ] Add \`docs/port-chord-<version>.md\` from the template"$'\n'"- [ ] Update the compatibility tables in the README and in \`site/\`"$'\n'"- [ ] Release (merge the release-please PR)"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "Still behind as of $(date -u +%F):"$'\n\n'"$behind"
           else
