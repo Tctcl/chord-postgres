@@ -1,6 +1,6 @@
 {
   "name": "chord-postgres",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Postgres storage for pi-durable and chord: keep durable agents, conversations and tasks in PostgreSQL.",
   "keywords": [
     "pi-durable",

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/Tctcl/chord-postgres/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **database:** a second store on a schema that is already open is refused with StoreInUseError. The poolSize option is gone; a store uses one connection. PgBouncer in transaction mode is not supported. Stop processes on 0.6 or older before starting this version: they do not know the new lock and are not refused.
+
+### Features
+
+* add a runnable example and a recovery recipe ([#28](https://github.com/Tctcl/chord-postgres/issues/28)) ([6f6b9c0](https://github.com/Tctcl/chord-postgres/commit/6f6b9c094b8f6d5b4f6d987bcfe622d53b09ed5f))
+* **database:** refuse a second store on the same schema ([#27](https://github.com/Tctcl/chord-postgres/issues/27)) ([c3c019f](https://github.com/Tctcl/chord-postgres/commit/c3c019f202ba089a760ae388912e77afbe7e08da))
+
+
+### Bug Fixes
+
+* **database:** open an existing schema without CREATE on the database ([#31](https://github.com/Tctcl/chord-postgres/issues/31)) ([d1cd083](https://github.com/Tctcl/chord-postgres/commit/d1cd0836001ada685599fa42829f03b0864fe301))
+* **database:** survive losing a connection that is in use ([#26](https://github.com/Tctcl/chord-postgres/issues/26)) ([8fa6eaa](https://github.com/Tctcl/chord-postgres/commit/8fa6eaa33fe393df5cc1ce768892753b8f1ca7e2))
+
+
+### Documentation
+
+* lead with what the package is for ([#29](https://github.com/Tctcl/chord-postgres/issues/29)) ([a345356](https://github.com/Tctcl/chord-postgres/commit/a345356966b714dc471a3ae6b6f22b5f2cb6aab1))
+
 ## [0.6.0](https://github.com/Tctcl/chord-postgres/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
