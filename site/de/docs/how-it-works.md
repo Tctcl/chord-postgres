@@ -2,7 +2,7 @@
 title: Wie es funktioniert
 description: Was chord von einem Store erwartet, wie dieser Adapter es auf Postgres bereitstellt und wo die beiden Unterschiede wehtun.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 chord definiert seinen Store als `SqliteDatabase`: fünf asynchrone SQL-Methoden (`exec`, `run`, `runCounted`, `get`,
@@ -110,7 +110,7 @@ Das ist Absicht. Ein Commit, dessen Verbindung gestorben ist, kann committet wor
 ID-Allocator des Stores im Speicher erfährt die neue `next_id` nur aus der Antwort, die nie ankam – eine transparente
 Neuverbindung könnte also eine ID herausgeben, die eine verlorene Transaktion schon benutzt hat. Außerdem hätte sie
 zwischendurch den Lock auf das Schema aufgegeben. `close()` funktioniert immer, und so kommst du wieder heraus;
-`onConnectionLost` sagt dir, wann.
+`onConnectionLost` sagt dir, wann. Den Code dazu findest du unter [Nach einer verlorenen Verbindung](../recovery/).
 
 Der Adapter bemerkt eine verlorene Verbindung auf drei Wegen:
 

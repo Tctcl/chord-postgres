@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The package smoke test: `pnpm pack`, install the tarball into an empty project, commit an entry through pi-durable on
- * Postgres, and open a `Harness` on it.
+ * Postgres, open a `Harness` on it, and run `examples/pi-durable` twice.
  *
  * What it proves is the *published artefact*: `exports`, the `dist/` paths, the peer dependencies as a consumer resolves
  * them, and a real commit through `StoreStorage` → chord's store → this adapter → Postgres. Everything the unit tests
@@ -12,14 +12,17 @@
  * and so no parent `package.json` reaches it.
  *
  * Runs from CI's `gates` workflow with `DATABASE_URL` set, and locally against the same disposable database. Every run
- * uses fresh Postgres schemas and leaves them behind for inspection.
+ * uses fresh Postgres schemas and leaves them behind for inspection; the example gets a database of its own, dropped at
+ * the end, because it uses the default schema like a real app.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
+const example = join(root, 'examples', 'pi-durable')
 const scratch = mkdtempSync(join(tmpdir(), 'chord-postgres-smoke-'))
 const connection = process.env.DATABASE_URL
 if (connection === undefined || connection === '') {
@@ -58,11 +61,9 @@ writeFileSync(
       private: true,
       type: 'module',
       dependencies: {
+        // What the example installs, with this build in place of the published package.
+        ...JSON.parse(readFileSync(join(example, 'package.json'), 'utf8')).dependencies,
         'chord-postgres': `file:${basename(tarball)}`,
-        '@earendil-works/chord': '1.12.0',
-        '@earendil-works/pi-durable': '1.12.0',
-        // Only the smoke project needs a model catalog to open a Harness; it makes no request.
-        '@earendil-works/pi-ai': '1.12.0',
       },
     },
     null,
@@ -116,5 +117,34 @@ run(npm, ['install', '--no-audit', '--no-fund', '--loglevel', 'error'], scratch)
 
 console.log('smoke: running pi-durable on Postgres through the tarball')
 run(process.execPath, ['smoke.mjs'], scratch)
+
+console.log('smoke: running examples/pi-durable twice')
+copyFileSync(join(example, 'chat.ts'), join(scratch, 'chat.ts'))
+// Types as a consumer sees them, which is also what shows a declaration the package forgot to ship.
+const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc')
+const flags = ['--noEmit', '--strict', '--skipLibCheck', '--module', 'nodenext', '--target', 'es2023', '--types', 'node']
+run(process.execPath, [tsc, ...flags, 'chat.ts'], scratch)
+
+const database = `smoke_${stamp}`
+const { Client } = createRequire(join(scratch, 'package.json'))('pg')
+const admin = new Client({ connectionString: connection })
+await admin.connect()
+await admin.query(`CREATE DATABASE "${database}"`)
+try {
+  const url = new URL(connection)
+  url.pathname = `/${database}`
+  const env = { ...process.env, DATABASE_URL: url.href, OPENAI_API_KEY: '' }
+  const chat = (message) =>
+    execFileSync(process.execPath, ['chat.ts', message], { cwd: scratch, env, encoding: 'utf8', timeout: 60_000 })
+  chat('first message')
+  const transcript = chat('second message')
+  for (const expected of ['you    first message', 'This is turn 1', 'you    second message', 'This is turn 2']) {
+    if (!transcript.includes(expected)) throw new Error(`the example did not print "${expected}":\n${transcript}`)
+  }
+} finally {
+  await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`)
+  await admin.end()
+}
+console.log('smoke: the example kept its conversation across two processes')
 
 console.log(`smoke: passed (schemas ${schema}, ${rootSchema})`)

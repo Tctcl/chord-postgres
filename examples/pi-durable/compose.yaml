@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    ports:
+      - 127.0.0.1:55433:5432
+    healthcheck:
+      test: pg_isready -U demo -d demo
+      interval: 1s
+      timeout: 3s
+      retries: 30

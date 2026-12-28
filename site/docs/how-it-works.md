@@ -2,7 +2,7 @@
 title: How it works
 description: What chord expects of a store, how this adapter provides it on Postgres, and where the two differences bite.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 chord defines its store as a `SqliteDatabase`: five async SQL methods (`exec`, `run`, `runCounted`, `get`, `all`), plus
@@ -107,7 +107,8 @@ until you close it and open a new one.
 This is deliberate. A commit whose connection died may or may not have committed, and the store's in-memory id allocator
 only learns the new `next_id` from the reply that never arrived — so a transparent reconnect could hand out an id that
 a lost transaction already used. It would also have given up the schema's lock in between. `close()` always works, which
-is how you recover; `onConnectionLost` tells you when to.
+is how you recover; `onConnectionLost` tells you when to. The code for it is on
+[Recovering from a lost connection](../recovery/).
 
 The adapter notices a lost connection three ways:
 

@@ -95,6 +95,7 @@ The full list is on [limitations](./docs/limitations/).
 - [Getting started](./docs/getting-started/) — install, pi-durable, chord, closing
 - [API](./docs/api/) — every export, both entry points
 - [Options](./docs/options/) — connection, pool, schema, timeouts, owner
+- [Recovering from a lost connection](./docs/recovery/) — opening storage and Harness again
 - [How it works](./docs/how-it-works/) — the owner lock, the queue, the latch, the schema version guard
 - [The SQL dialect layer](./docs/dialect/) — every construct translated, and every one refused
 - [Compatibility and maintenance](./docs/compatibility-and-maintenance/) — what is pinned and why

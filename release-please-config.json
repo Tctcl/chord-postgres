@@ -19,7 +19,14 @@
   ],
   "packages": {
     ".": {
-      "release-type": "node"
+      "release-type": "node",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "examples/pi-durable/package.json",
+          "jsonpath": "$.dependencies['chord-postgres']"
+        }
+      ]
     }
   }
 }
