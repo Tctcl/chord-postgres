@@ -14,7 +14,7 @@ Jeder Einstiegspunkt nimmt dieselben Datenbank-Optionen. `postgresStorage` fügt
 | --- | --- | --- |
 | `connection` | — | Ein `postgres://…`-Verbindungsstring. Genau eine von `connection` und `pool` ist erforderlich. |
 | `pool` | — | Ein vorhandener node-postgres-`Pool`. Der Adapter nimmt daraus eine Verbindung und behält sie bis `close`, der Pool braucht also Platz für eine mehr. |
-| `schema` | `"chord"` | Das Postgres-Schema, in dem der Store liegt. Wird angelegt, wenn es fehlt. Ein einfacher Identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
+| `schema` | `"chord"` | Das Postgres-Schema, in dem der Store liegt. Wird angelegt, wenn es fehlt; ein bestehendes braucht `USAGE` und `CREATE` für die Rolle. Ein einfacher Identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
 | `waitForOwnerMs` | `0` | Wie lange auf einen anderen Store gewartet wird, der das Schema noch hält, bevor `StoreInUseError` kommt. `0` lehnt sofort ab. |
 | `readOnly` | `false` | Öffnet den Store zum Ansehen neben seinem Besitzer: nimmt keinen Besitz, und Postgres lehnt jeden Schreibzugriff ab. Der Store muss existieren. |
 | `onConnectionLost` | — | Wird einmal mit dem `ConnectionLostError` aufgerufen, wenn die Verbindung verloren geht, auch wenn gerade nichts läuft. |
@@ -49,6 +49,31 @@ Die Prüfung passiert einmal, an der Tür, bevor eine Verbindung genommen wird:
 
 `owner` ist kein Schema. Mehrere Owner können sich einen Store teilen: öffne den Store mit `openPostgresStore` und rufe
 pi-durables `StoreStorage.open(store, owner, context)` einmal pro Owner auf.
+
+## Datenbank-Berechtigungen
+
+Der Adapter legt chords Tabellen, die View `sqlite_master` und seine eigene Tabelle `chord_postgres_adapter` im Schema
+an. Eine Rolle, die nur in einem bestehenden Schema arbeiten darf, braucht kein `CREATE` auf der Datenbank. Ein Admin
+kann das Schema anlegen und der Rolle die nötigen Rechte geben:
+
+```sql
+CREATE SCHEMA chord;
+GRANT USAGE, CREATE ON SCHEMA chord TO my_app;
+```
+
+Oder mache die Rolle zur Eigentümerin des Schemas:
+
+```sql
+CREATE SCHEMA chord AUTHORIZATION my_app;
+```
+
+`USAGE` und `CREATE` auf dem Schema reichen: Die Rolle besitzt die Objekte, die sie anlegt. Die Tabellen und die View
+gehören der Rolle, die den Store zuerst geöffnet hat; ein Store, den eine Rolle angelegt hat, lässt sich also nicht
+einfach von einer anderen öffnen: Die andere Rolle bekommt einen Postgres-Berechtigungsfehler, bis ein Admin den
+Eigentümer der Tabellen und der View ändert. Fehlt das Schema und darf die Rolle keines anlegen, scheitert das Öffnen
+mit einem Fehler, der sagt, dass du es anlegen und der Rolle `USAGE` und `CREATE` darauf geben sollst; der
+Postgres-Fehler bleibt als `cause` erhalten. Das Standardschema ist `chord`; nimm stattdessen den Namen aus deiner
+Option `schema`.
 
 ## Session-Einstellungen
 

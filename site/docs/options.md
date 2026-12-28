@@ -13,7 +13,7 @@ Every entry point takes the same database options. `postgresStorage` adds `owner
 | --- | --- | --- |
 | `connection` | — | A `postgres://…` connection string. Exactly one of `connection` and `pool` is required. |
 | `pool` | — | An existing node-postgres `Pool`. The adapter takes one connection from it and keeps it until `close`, so the pool needs room for one more. |
-| `schema` | `"chord"` | The Postgres schema the store lives in. Created when missing. A plain identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
+| `schema` | `"chord"` | The Postgres schema the store lives in. Created when missing; an existing one needs `USAGE` and `CREATE` for the role. A plain identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
 | `waitForOwnerMs` | `0` | How long to wait for another store to let go of the schema before `StoreInUseError`. `0` refuses at once. |
 | `readOnly` | `false` | Opens the store to look at it beside its owner: takes no ownership, and Postgres refuses every write. The store must exist. |
 | `onConnectionLost` | — | Called once with the `ConnectionLostError` when the connection is lost, also while nothing is running. |
@@ -48,6 +48,29 @@ by your own `openStore(backend, context, { outbox: true })` is the way to set it
 
 `owner` is not a schema. Several owners can share one store: open the store with `openPostgresStore` and call
 pi-durable's `StoreStorage.open(store, owner, context)` once per owner.
+
+## Database permissions
+
+The adapter creates chord's tables, the `sqlite_master` view and its own `chord_postgres_adapter` table in the schema.
+A role that may only work inside an existing schema does not need `CREATE` on the database. An admin can create the
+schema and grant the role what it needs:
+
+```sql
+CREATE SCHEMA chord;
+GRANT USAGE, CREATE ON SCHEMA chord TO my_app;
+```
+
+Or make the role the schema's owner instead:
+
+```sql
+CREATE SCHEMA chord AUTHORIZATION my_app;
+```
+
+`USAGE` and `CREATE` on the schema are enough: the role owns the objects it creates. The tables and the view belong to
+the role that first opened the store, so a store created by one role cannot simply be opened by another: that role gets
+a Postgres permission error until an admin changes the owner of the tables and the view. When the schema is missing and
+the role may not create one, opening fails with an error that says to create it and grant `USAGE` and `CREATE` to the
+role; the Postgres error is kept as `cause`. The default schema is `chord`; use your `schema` option's name instead.
 
 ## Session settings
 

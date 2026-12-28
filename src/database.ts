@@ -146,6 +146,11 @@ const CONNECTION_ERRNO = new Set([
   'EAI_AGAIN',
 ])
 
+/** Whether Postgres refused a statement for lack of privilege (SQLSTATE 42501). */
+function isInsufficientPrivilege(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '42501'
+}
+
 /** Whether `error` is the connection going away, rather than the statement being wrong. */
 export function isConnectionLoss(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false
@@ -420,21 +425,39 @@ export class PostgresDatabase implements SqliteDatabase {
     }
   }
 
-  /** Creates the schema, the adapter's own bookkeeping and the compatibility view, in one transaction. */
+  /** Creates the schema when missing, the adapter's own bookkeeping and the compatibility view, in one transaction. */
   async #prepare(client: ClientBase): Promise<void> {
     const { schema } = this.#settings
-    await client.query(
-      [
-        'BEGIN',
-        `CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`,
-        `CREATE TABLE IF NOT EXISTS ${ADAPTER_TABLE} (
-            singleton smallint PRIMARY KEY CHECK (singleton = 1),
-            version bigint NOT NULL CHECK (version >= 0)
-          )`,
-        `INSERT INTO ${ADAPTER_TABLE} (singleton, version) VALUES (1, 0) ON CONFLICT (singleton) DO NOTHING`,
-        SQLITE_MASTER_VIEW,
-      ].join(';\n') + ';',
+    // Postgres checks CREATE on the database before it looks whether the schema exists, so `CREATE SCHEMA IF NOT
+    // EXISTS` refused a role that may only work inside a schema an admin already created. Ask first, create only when
+    // missing; the owner lock is already held, so two processes opening a new schema still cannot both create it.
+    const found = await client.query<{ exists: boolean; role: string }>(
+      `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS exists, current_user AS role`,
+      [schema],
     )
+    const exists = found.rows[0]?.exists === true
+    const role = found.rows[0]?.role ?? 'the role'
+    const statements = ['BEGIN']
+    if (!exists) statements.push(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`)
+    statements.push(
+      `CREATE TABLE IF NOT EXISTS ${ADAPTER_TABLE} (
+          singleton smallint PRIMARY KEY CHECK (singleton = 1),
+          version bigint NOT NULL CHECK (version >= 0)
+        )`,
+      `INSERT INTO ${ADAPTER_TABLE} (singleton, version) VALUES (1, 0) ON CONFLICT (singleton) DO NOTHING`,
+      SQLITE_MASTER_VIEW,
+    )
+    try {
+      await client.query(statements.join(';\n') + ';')
+    } catch (error) {
+      if (!exists && isInsufficientPrivilege(error)) {
+        throw new Error(
+          `chord-postgres: the schema "${schema}" does not exist and the role "${role}" may not create it; ask an admin to create it and grant USAGE and CREATE on it to the role: CREATE SCHEMA ${quote(schema)}; GRANT USAGE, CREATE ON SCHEMA ${quote(schema)} TO ${quote(role)};`,
+          { cause: error },
+        )
+      }
+      throw error
+    }
     // A failure from here on closes the connection, which rolls the transaction back.
     if ((await this.#adapterVersion(client)) < ADAPTER_SCHEMA_VERSION) {
       // Version 1 is the view above; a later version appends its statements here.

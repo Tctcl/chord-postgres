@@ -2,7 +2,7 @@
 title: Die SQL-Dialektschicht
 description: Jedes SQLite-Konstrukt, das chord erzeugt, was daraus auf Postgres wird und jedes Konstrukt, das der Übersetzer ablehnt.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 chords Store erzeugt SQLite-SQL. Dieses Paket lässt dieses SQL auf Postgres laufen, also muss jedes Konstrukt, das er
