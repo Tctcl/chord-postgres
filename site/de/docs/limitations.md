@@ -11,7 +11,7 @@ Korrektur wartet.
 ## Der Dialekt ist geprüft, nicht garantiert
 
 Der Übersetzer behandelt genau die Statements, die der Store von chord 1.12.0 erzeugt (plus die
-Dokument-Adress-Migration von pi-durable 1.8). Ein chord-Release, das ein neues Konstrukt erzeugt, lässt dieses Paket
+Dokument-Adress-Migration von pi-durable). Ein chord-Release, das ein neues Konstrukt erzeugt, lässt dieses Paket
 `UnsupportedSqlError` werfen, statt falsch zu schreiben. Das ist der
 [Pflegevertrag](../compatibility-and-maintenance/#die-annahme-hinter-der-pflege), und deshalb ist der Peer-Bereich auf
 einen getesteten festgelegt.
@@ -21,12 +21,26 @@ Konstrukte, die chord erzeugt, gibt es eine Regel und einen Testfall dahinter.
 
 ## Ein Schreiber pro Store
 
-chord setzt einen Schreiber pro Session voraus: zwei `openPostgresStore`-Aufrufe auf einem Schema beschädigen die Zeilen
-des jeweils anderen nicht (der Advisory Lock serialisiert sie), aber ihr `lastSeq` und ihr ID-Allocator im Speicher
-gehören jeweils dem eigenen Store, ihre Metadaten-Zeile gilt also nach dem Prinzip „wer zuletzt schreibt, gewinnt“.
+Ein Schema hat immer nur einen Besitzer. Ein zweiter Store wird mit `StoreInUseError` abgelehnt, weil jeder seine letzte
+Seq und seinen ID-Allocator im Speicher hält und beide dieselben IDs vergeben würden. Dieses Paket macht aus einem Harness
+kein System mit mehreren Schreibern.
 
-Nimm einen Store pro Schema und öffne stattdessen mehrere *Storages* darauf (`StoreStorage.open(store, owner, context)`
-aus `@earendil-works/pi-durable/storage/store`).
+- **Mehrere Agents oder Owner in einem Prozess:** öffne mehrere *Storages* auf einem Store (`StoreStorage.open(store,
+  owner, context)` aus `@earendil-works/pi-durable/storage/store`).
+- **Ein zweiter Prozess, der nur zuschaut:** öffne ihn mit `readOnly: true`.
+- **Rolling Deploys:** eine neue Instanz kann den Store erst öffnen, wenn die alte ihn geschlossen hat. Stoppe erst die
+  alte (`strategy: Recreate` in Kubernetes) und gib der neuen ein `waitForOwnerMs`. Ein Deploy, der die alte Instanz
+  behält, bis die neue gesund ist, wartet auf sich selbst.
+
+Ein Prozess mit chord-postgres 0.6 oder älter kennt den Besitzer-Lock nicht und wird nicht abgelehnt. Stoppe solche
+Prozesse beim Update zuerst.
+
+## Eine direkte Verbindung oder ein Session-Pool
+
+Der Besitzer-Lock gehört zu einer Postgres-Session. Ein Transaktions-Pooler (PgBouncer mit `pool_mode = transaction`,
+Neons `-pooler`-Host, Supabase auf Port 6543) verschiebt Clients zwischen Sessions und lässt sich nicht verwenden.
+Verbinde dich direkt oder über einen Pooler im Session-Modus. Der Adapter erkennt die falsche Sorte, sobald eine
+Transaktion bei einer anderen Session landet, und hält an, bevor er schreibt.
 
 ## Die Server-Encoding muss UTF-8 sein
 
@@ -76,7 +90,7 @@ kompilieren und sich trotzdem anders verhalten.
 
 - Kein eigenes Migrationswerkzeug: das Schema des Stores entwickelt sich über chords `evolveTable`, und dieses Paket
   legt nichts darüber.
-- Kein Pooling über einen `pg`-Pool pro Datenbankobjekt hinaus, und keine Read Replicas.
+- Kein Connection-Pooling: eine Verbindung pro offenem Store. Keine Read Replicas.
 - Keine Unterstützung für Listener/Notifications, keine Hooks für logische Replikation.
 - Keine Aussage über Postgres 15 oder älter. Die Suites laufen auf 16 bis 19, dieser Bereich ist also getestet; alles
   darunter ist ungeprüft statt verboten.

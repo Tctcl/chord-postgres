@@ -36,12 +36,12 @@ and intended to stay that way; the dialect layer is expected to grow with chord.
 ```text
 src/index.ts          public entry: postgresDatabase, postgresBackend, openPostgresStore
 src/pi-durable.ts     subpath entry: postgresStorage (the Storage, and its delegating wrapper)
-src/database.ts       the SqliteDatabase implementation: queue, transactions, fail-closed, type parsers
+src/database.ts       the SqliteDatabase implementation: ownership, transactions, fail-closed, type parsers
 src/dialect.ts        the SQL translation layer, its construct table, and the loud failure
 src/catalog.ts        pg_catalog introspection (primary key, column kinds), cached
 src/queue.ts          the serial queue chord's contract requires
-src/errors.ts         ConnectionLostError, ClosedError, SchemaTooNewError
-test/                 Postgres-backed suites (conformance, store surface, fail-closed, budget, concurrency)
+src/errors.ts         ConnectionLostError, StoreInUseError, ClosedError, SchemaTooNewError
+test/                 Postgres-backed suites (conformance, store surface, fail-closed, budget, ownership)
 src/*.test.ts         unit tests colocated with the code they cover
 docs/dialect.md       the construct table, the refusals, and the two non-textual differences
 docs/port-chord-*.md  one note per chord release: what moved and what it cost

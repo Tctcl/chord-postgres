@@ -22,6 +22,24 @@ export class ConnectionLostError extends Error {
   }
 }
 
+/**
+ * Another store has this schema open for writing.
+ *
+ * chord's store has one writer: it keeps its last seq and its id allocator in memory, and a second store would hand out
+ * the same ids. Close the other store, wait for it with `waitForOwnerMs`, or open this one with `readOnly`.
+ */
+export class StoreInUseError extends Error {
+  readonly schema: string
+
+  constructor(schema: string) {
+    super(
+      `chord-postgres: another store has the "${schema}" schema open; only one may write to it at a time (close it, wait with \`waitForOwnerMs\`, or open with \`readOnly\`)`,
+    )
+    this.name = 'StoreInUseError'
+    this.schema = schema
+  }
+}
+
 /** The database object was closed, or a transaction handle used after its callback settled. */
 export class ClosedError extends Error {
   constructor(message: string) {

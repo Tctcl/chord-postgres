@@ -7,6 +7,7 @@
  */
 import { randomBytes } from 'node:crypto'
 
+import type { HarnessOptions } from '@earendil-works/pi-durable'
 import { Pool } from 'pg'
 
 /**
@@ -14,6 +15,9 @@ import { Pool } from 'pg'
  * and database name of this package's own, so it never shares a database with another project.
  */
 export const DEFAULT_DATABASE_URL = 'postgres://test:test@127.0.0.1:55501/chord_test'
+
+/** A model catalogue for a Harness that makes no model request: opening one only binds the catalogue's methods. */
+export const noModels = new Proxy({}, { get: () => () => undefined }) as unknown as HarnessOptions['models']
 
 /** The connection string the suites use. */
 export function databaseUrl(): string {

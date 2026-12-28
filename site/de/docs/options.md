@@ -1,6 +1,6 @@
 ---
 title: Optionen
-description: Verbindung, Pool, Schema, Poolgröße und Statement-Timeout, die jeder Einstiegspunkt nimmt, plus der owner von pi-durable.
+description: Die Optionen für Verbindung, Besitz und Timeouts, die jeder Einstiegspunkt nimmt, plus der owner von pi-durable.
 sidebar:
   order: 3
 ---
@@ -13,9 +13,12 @@ Jeder Einstiegspunkt nimmt dieselben Datenbank-Optionen. `postgresStorage` fügt
 | Option | Vorgabe | Was sie macht |
 | --- | --- | --- |
 | `connection` | — | Ein `postgres://…`-Verbindungsstring. Genau eine von `connection` und `pool` ist erforderlich. |
-| `pool` | — | Ein vorhandener node-postgres-`Pool`. Er darf nur diesem Adapter gehören (siehe [Session-Einstellungen](#session-einstellungen)). |
+| `pool` | — | Ein vorhandener node-postgres-`Pool`. Der Adapter nimmt daraus eine Verbindung und behält sie bis `close`, der Pool braucht also Platz für eine mehr. |
 | `schema` | `"chord"` | Das Postgres-Schema, in dem der Store liegt. Wird angelegt, wenn es fehlt. Ein einfacher Identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
-| `poolSize` | `4` | Das `max` des Pools, wenn dieser Adapter den Pool anlegt. |
+| `waitForOwnerMs` | `0` | Wie lange auf einen anderen Store gewartet wird, der das Schema noch hält, bevor `StoreInUseError` kommt. `0` lehnt sofort ab. |
+| `readOnly` | `false` | Öffnet den Store zum Ansehen neben seinem Besitzer: nimmt keinen Besitz, und Postgres lehnt jeden Schreibzugriff ab. Der Store muss existieren. |
+| `onConnectionLost` | — | Wird einmal mit dem `ConnectionLostError` aufgerufen, wenn die Verbindung verloren geht, auch wenn gerade nichts läuft. |
+| `connectionTimeoutMs` | `10000` | Wie lange der Verbindungsaufbau dauern darf, mit `connection`; `0` wartet ewig. Ein Pool bringt seine eigene Einstellung mit. |
 | `statementTimeoutMs` | `30000` | Das `statement_timeout` von Postgres für die Statements dieses Adapters; `0` schaltet es ab. Ein hängender Commit soll den Store scheitern lassen, nicht hängen. |
 
 Die Prüfung passiert einmal, an der Tür, bevor eine Verbindung genommen wird:
@@ -23,7 +26,7 @@ Die Prüfung passiert einmal, an der Tür, bevor eine Verbindung genommen wird:
 - weder `connection` noch `pool` → `TypeError`
 - beide → `TypeError`
 - ein `schema`, das kein einfacher Identifier ist → `TypeError`, mit dem Wert in der Meldung
-- `poolSize` unter 1, oder `statementTimeoutMs` unter 0, oder eines davon keine ganze Zahl → `RangeError`
+- `statementTimeoutMs`, `waitForOwnerMs` oder `connectionTimeoutMs` unter 0 oder keine ganze Zahl → `RangeError`
 
 ## Store-Optionen
 
@@ -49,28 +52,33 @@ pi-durables `StoreStorage.open(store, owner, context)` einmal pro Owner auf.
 
 ## Session-Einstellungen
 
-Auf jeder Verbindung, die der Adapter nutzt, führt er aus:
+Der Adapter richtet seine eine Verbindung beim Öffnen ein:
 
 ```sql
-SET search_path TO "<schema>"
-SET statement_timeout = <statementTimeoutMs>   -- only when the timeout is not 0
+SET search_path TO "<schema>";
+SET statement_timeout = <statementTimeoutMs>;
+SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3;
+SET idle_session_timeout = 0;
+SET default_transaction_read_only = on;  -- only with readOnly
 ```
 
-Beide sind `SET` auf der Session, in einem Round Trip, und sie werden pro Verbindung gemerkt, damit sie nicht für jedes
-Statement neu abgesetzt werden.
+`search_path` ist das, was chords unqualifizierte Tabellennamen im Schema des Adapters landen lässt. Mit den Keepalives
+merkt der Server nach etwa einer Minute, dass der Host des Besitzers weg ist, und `idle_session_timeout` verhindert, dass
+ein serverweites Limit einen ruhigen Store beendet.
 
-`search_path` ist das, was chords unqualifizierte Tabellennamen im Schema des Adapters landen lässt, es ist also nicht
-optional – und deshalb muss ein `pool`, den du übergibst, allein diesem Adapter gehören. Mit einem Verbindungsstring legt
-der Adapter seinen eigenen Pool an (und schließt ihn), das betrifft also nur einen geliehenen.
+Eine Verbindung aus deinem `pool` wird bei `close` zerstört statt zurückgegeben, deine eigenen Queries bekommen davon
+also nichts ab.
+
+## TLS
+
+TLS folgt node-postgres: setz `sslmode` in den Verbindungsstring, oder konfiguriere `ssl` auf einem `Pool` und übergib
+den, wenn du eine eigene Zertifizierungsstelle brauchst.
 
 ## Skalierung
 
-- Ein Store pro Schema. Mehrere `openPostgresStore`-Aufrufe auf einem Schema serialisieren über den Advisory Lock und
-  beschädigen keine Zeilen, aber jeder Store hält sein eigenes `lastSeq` und seinen eigenen ID-Allocator im Speicher,
-  ihre Metadaten-Zeile gilt also nach dem Prinzip „wer zuletzt schreibt, gewinnt“. Öffne stattdessen mehrere Storages auf
-  einem Store.
-- Ein Prozess, ein Pool: die Poolgröße ist die Nebenläufigkeit, die dieser Adapter nutzt, und die Queue serialisiert
-  darüber. Ein größerer Pool macht einen einzelnen Store nicht schneller, weil eine Transaktion die Queue für ihren
-  gesamten Callback hält.
+- Ein Store pro Schema, und ein Besitzer pro Store. Mehrere Agents laufen in einem Store, wenn du mehrere Storages darauf
+  öffnest, oder jeder bekommt sein eigenes Schema: Schemas beeinflussen sich nicht.
+- Ein Store nutzt eine Verbindung und führt ein Statement nach dem anderen aus, plane also eine Postgres-Verbindung pro
+  offenem Store ein.
 - Das voreingestellte Schema ist `chord`, nicht `public`, ein Store teilt sich also nie einen Namensraum mit den Tabellen
   einer Anwendung.

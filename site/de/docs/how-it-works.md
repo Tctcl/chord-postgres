@@ -38,7 +38,7 @@ eine Queue zu legen, bis eine Transaktion fertig ist. Der Grund: der Store gibt 
 Speicher hält – `lastSeq`, den ID-Allocator –, und er rückt diesen Zustand erst nach `COMMIT` weiter. Ein Read, der sich
 vor dem Commit dazwischenschiebt, würde Zeilen sehen, die der Store noch nicht verbucht hat.
 
-SQLite bekommt das aus einer Verbindung und einem Lock. Hier ist es eine serielle Queue: jedes `exec`, `run`,
+SQLite bekommt das aus einer Verbindung und einem Lock. Hier sind es eine Verbindung und eine serielle Queue: jedes `exec`, `run`,
 `runCounted`, `get`, `all` und `transaction` wartet auf das davor, und eine Transaktion hält die Queue für ihren gesamten
 Callback.
 
@@ -49,25 +49,57 @@ Zwei Abweichungen von chords SQLite-Adaptern, beide bewusst:
   Fehler ist besser als ein Hänger.
 - **Ein Transaktions-Handle ist nach dem Ende seines Callbacks ungültig**, genau wie der Vertrag es verlangt.
 
-## Die Schreibsperre
+## Ein Besitzer pro Schema
 
-SQLites `BEGIN IMMEDIATE` nimmt die Schreibsperre, wenn die Transaktion beginnt. Postgres' `BEGIN` nimmt nichts, ein
-Prüfen-dann-Schreiben in einer Transaktion könnte sich also mit dem Commit eines anderen Schreibers verzahnen.
-
-`transaction(callback)` nimmt deshalb direkt nach `BEGIN` einen Postgres-Advisory-Lock, im selben Round Trip:
+chords Store hält seine letzte Seq und seinen ID-Allocator im Speicher. Ein zweiter Store auf demselben Schema würde
+dieselben IDs vergeben, egal wie sauber die beiden ihre Transaktionen serialisieren. Das Öffnen eines Schemas nimmt
+deshalb einen Lock, solange die Datenbank offen ist, und ein zweites Öffnen wird mit `StoreInUseError` abgelehnt:
 
 ```sql
-BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+SELECT pg_try_advisory_lock(hashtextextended('chord-postgres-owner:<schema>', 0));
 ```
 
-Der Lock wird bis `COMMIT` oder `ROLLBACK` gehalten, gilt für das Schema statt für eine Tabelle und funktioniert über
-Prozesse hinweg: zwei Stores auf einem Schema serialisieren, statt sich zu verzahnen. Wenn der Callback scheitert, wird
-die Transaktion zurückgerollt und derselbe Fehler erneut geworfen; scheitert auch das Rollback, ist der Fehler ein
-`AggregateError`, wie der Vertrag es verlangt.
+**Der Lock liegt auf der Verbindung, die auch schreibt.** Der Adapter hält vom Öffnen bis zum Schließen genau eine
+Verbindung. Wer den Lock verliert, hat diese Verbindung verloren und kann damit nicht mehr schreiben. Ein Lock auf einer
+eigenen Verbindung könnte allein sterben, und dann würden zwei Stores schreiben, bis der erste es merkt.
 
-Das Öffnen des Schemas nimmt seinen eigenen Advisory Lock (`chord-postgres-open:<schema>`) um das `CREATE SCHEMA IF NOT
-EXISTS` und die Buchführung des Adapters, damit zwei gleichzeitig startende Prozesse sich nicht in einen Fehler
-hineinrennen.
+Was das praktisch heißt:
+
+- **Ein abgestürzter Prozess** gibt das Schema frei, sobald der Server seine Session beendet: sofort, wenn der Socket
+  zugeht, nach etwa einer Minute, wenn der ganze Host weg ist. Dafür stellt der Adapter das TCP-Keepalive der Session
+  ein; die Vorgabe unter Linux sind zwei Stunden.
+- **Ein Neustart, der sich mit dem alten Prozess überschneidet**, wartet mit `waitForOwnerMs` auf ihn.
+- **Ein Transaktions-Pooler** (PgBouncer im Modus `transaction`, Neons `-pooler`-Host) verschiebt einen Client zwischen
+  Server-Sessions und kann den Lock deshalb nicht tragen. Jede Transaktion prüft in ihrem ersten Round Trip, ob die
+  Session noch die ist, die den Lock genommen hat, und scheitert sonst mit `ConnectionLostError`, bevor sie schreibt.
+- **Ein Betrachter** öffnet mit `readOnly: true`. Er nimmt keinen Lock, Postgres lehnt seine Schreibzugriffe ab, und jede
+  seiner Transaktionen liest einen Snapshot.
+
+Welche Session ein Schema gerade besitzt:
+
+```sql
+SELECT a.pid, a.client_addr, a.application_name, a.backend_start
+FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('chord-postgres-owner:chord', 0);
+```
+
+## Die Schreibsperre
+
+SQLites `BEGIN IMMEDIATE` nimmt die Schreibsperre, wenn die Transaktion beginnt. Postgres' `BEGIN` nimmt nichts,
+`transaction(callback)` nimmt deshalb direkt danach einen Advisory Lock, im selben Round Trip:
+
+```sql
+BEGIN; SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+```
+
+Mit einem Besitzer pro Schema konkurriert niemand mehr um diesen Lock, außer einem Prozess, auf dem noch ein
+chord-postgres aus der Zeit vor dem Besitzer-Lock läuft. Deshalb bleibt er.
+
+Wenn der Callback scheitert, wird die Transaktion zurückgerollt und derselbe Fehler erneut geworfen; scheitert auch das
+Rollback, ist der Fehler ein `AggregateError`, wie der Vertrag es verlangt. Ist ein Statement gescheitert und der Callback
+hat das verschluckt, beantwortet Postgres das `COMMIT` mit einem Rollback, und die Transaktion scheitert, statt
+Schreibzugriffe zu melden, die es nicht gibt.
 
 ## Fail closed
 
@@ -76,17 +108,16 @@ Eine verlorene Verbindung ist für das Datenbankobjekt, das sie verloren hat, en
 
 Das ist Absicht. Ein Commit, dessen Verbindung gestorben ist, kann committet worden sein oder auch nicht, und der
 ID-Allocator des Stores im Speicher erfährt die neue `next_id` nur aus der Antwort, die nie ankam – eine transparente
-Neuverbindung könnte also eine ID herausgeben, die eine verlorene Transaktion schon benutzt hat. Ein `pg`-Pool würde sich
-normalerweise für dich neu verbinden; dieser Adapter rastet stattdessen ein. `close()` funktioniert immer, und so kommst
-du wieder heraus.
+Neuverbindung könnte also eine ID herausgeben, die eine verlorene Transaktion schon benutzt hat. Außerdem hätte sie
+zwischendurch den Lock auf das Schema aufgegeben. `close()` funktioniert immer, und so kommst du wieder heraus;
+`onConnectionLost` sagt dir, wann.
 
-Der Adapter bemerkt eine verlorene Verbindung auf vier Wegen:
+Der Adapter bemerkt eine verlorene Verbindung auf drei Wegen:
 
 1. ein Statement scheitert mit einem Fehler aus der Verbindungsklasse (SQLSTATE `08xxx`, `57P0x`) oder einem
    Socket-Errno;
-2. der Pool meldet den Tod einer idle Verbindung (`'error'` am Pool, das `pg` ausgibt, wenn kein Aufruf wartet);
-3. die Verbindung stirbt, während sie vergeben ist, zwischen zwei Statements einer Transaktion (`'error'` am Client);
-4. ein Rollback scheitert.
+2. die Verbindung stirbt, während nichts darauf läuft (`'error'` am Client);
+3. eine andere Server-Session beantwortet eine Transaktion als die, die den Lock genommen hat.
 
 `isConnectionLoss(error)` ist diese Einordnung, exportiert, damit ein Host dieselbe Regel anwenden kann. Der Test, der
 den Latch beweist, tötet das eigene Backend des Adapters mit `pg_terminate_backend`; er injiziert den echten Fehler,

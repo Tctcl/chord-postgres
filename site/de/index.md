@@ -22,9 +22,9 @@ fehlschlagen.
 
 Der Vertrag ist außerdem eine Queue: chord verlangt von einem Adapter, dass er unabhängige Operationen und andere
 Transaktionen serialisiert, bis eine Transaktion abgeschlossen ist, weil der Store rohe Reads herausgibt und sein
-`lastSeq` im Speicher erst nach `COMMIT` weiterzählt. SQLite serialisiert alles auf einer Verbindung; dieser Adapter
-macht es mit einer Queue, und jede Transaktion nimmt zusätzlich einen Advisory Lock auf das Schema, weil ein
-Postgres-`BEGIN` keine Schreibsperre mitbringt, so wie `BEGIN IMMEDIATE` sie nimmt.
+`lastSeq` im Speicher erst nach `COMMIT` weiterzählt. Dieser Adapter macht es mit einer Verbindung und einer
+Queue. Dieselbe Verbindung hält einen Lock auf das Schema, ein zweiter Store wird also abgelehnt, statt dieselben IDs zu
+vergeben.
 
 ## Installation
 
@@ -48,7 +48,7 @@ const harness = await Harness.open(storage, { registry, models }, context)
 ```
 
 Das ist das ganze Setup. `storage.close(context)` (was `harness.close(context)` aufruft) schließt den Store und mit ihm
-den Pool.
+die Verbindung.
 
 ## chord
 
@@ -57,14 +57,14 @@ import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { openStore, defineTable, int, str } from '@earendil-works/chord'
 
-// the common case: a store, closed once, owning its pool
+// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
 
 // or wire chord yourself
 const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` und `importStore` schließen das Backend, das sie bekommen; ein so geöffneter Store besitzt also seinen Pool:
+`openStore` und `importStore` schließen das Backend, das sie bekommen; ein so geöffneter Store besitzt also seine Verbindung:
 `store.close` ist alles, was zu tun bleibt. `postgresDatabase(options)` ist die dritte Tür, für einen Host, der die rohe
 `SqliteDatabase` will.
 
@@ -86,9 +86,8 @@ Paket-Smoke-Tests, läuft auf 19.
 
 - Die Dialektschicht ist gegen den SQL-Code von chord 1.12.0 geprüft, nicht gegen beliebiges SQLite. Ein chord-Release,
   das ein neues Konstrukt erzeugt, lässt dieses Paket werfen, bis das Konstrukt übersetzt ist.
-- Ein Store pro Schema. Mehrere Stores auf einem Schema beschädigen die Zeilen des jeweils anderen nicht, aber ihre
-  Metadaten-Zeile gilt nach dem Prinzip „wer zuletzt schreibt, gewinnt“; öffne stattdessen mehrere Storages auf einem
-  Store.
+- Ein Besitzer pro Schema. Ein zweiter Store wird mit `StoreInUseError` abgelehnt; ein zweiter Prozess kann mit
+  `readOnly` zuschauen.
 - Die Server-Encoding der Datenbank muss UTF-8 sein, weil chords Textvergleich die Code-Point-Reihenfolge ist und
   `COLLATE "C"` genau die reproduziert.
 - Eine verlorene Verbindung ist für dieses Datenbankobjekt endgültig. Es rastet ein, und du öffnest ein neues.
@@ -100,7 +99,7 @@ Die vollständige Liste steht unter [Grenzen](./docs/limitations/).
 - [Erste Schritte](./docs/getting-started/) – Installation, pi-durable, chord, Schließen
 - [API](./docs/api/) – jeder Export, beide Einstiegspunkte
 - [Optionen](./docs/options/) – Verbindung, Pool, Schema, Timeouts, owner
-- [Wie es funktioniert](./docs/how-it-works/) – die Queue, die Schreibsperre, der Latch, der Schutz gegen eine zu neue
+- [Wie es funktioniert](./docs/how-it-works/) – der Besitzer-Lock, die Queue, der Latch, der Schutz gegen eine zu neue
   Schema-Version
 - [Die SQL-Dialektschicht](./docs/dialect/) – jedes übersetzte und jedes abgelehnte Konstrukt
 - [Kompatibilität und Pflege](./docs/compatibility-and-maintenance/) – was festgelegt ist und warum

@@ -12,11 +12,11 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     restoreMocks: true,
     clearMocks: true,
-    // A suite that connects to Postgres and commits is slower than a unit test; two writers contending for the store's
-    // advisory lock is slower still.
+    // A suite that connects to Postgres and commits is slower than a unit test; one that waits for an owner to let go
+    // of its schema is slower still.
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    // One file at a time: the suites share a database, and a pool per worker would hide connection-loss behaviour.
+    // One file at a time: the suites share a database, and killing connections is easier to follow one at a time.
     fileParallelism: false,
     passWithNoTests: false,
   },

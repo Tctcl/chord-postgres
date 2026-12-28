@@ -53,14 +53,14 @@ import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { openStore, defineTable, int, str } from '@earendil-works/chord'
 
-// the common case: a store, closed once, owning its pool
+// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
 
 // or wire chord yourself
 const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` and `importStore` close the backend they are given, so a store opened this way owns its pool: `store.close`
+`openStore` and `importStore` close the backend they are given, so a store opened this way owns its connection: `store.close`
 is all there is to do.
 
 `postgresDatabase` is the raw form, for a host that wants the `SqliteDatabase` itself — for a custom backend, or for a
@@ -76,13 +76,13 @@ await database.close()
 
 ## Closing
 
-Closing is the caller's job and it is how the pool is released.
+Closing is the caller's job. It frees the schema for the next process, and an open store keeps the Node process alive.
 
 | You opened | Close |
 | --- | --- |
-| `postgresDatabase` | `database.close()` — ends the pool this adapter created, leaves a borrowed pool open |
-| `postgresBackend` / `openPostgresStore` | the store's `close` — `openStore` closes the backend, which closes the pool |
-| `postgresStorage` | `storage.close(context)` — releases the owner's claims, then closes the store and the pool |
+| `postgresDatabase` | `database.close()` — ends the connection, leaves a pool it came from open |
+| `postgresBackend` / `openPostgresStore` | the store's `close` — `openStore` closes the backend, which ends the connection |
+| `postgresStorage` | `storage.close(context)` — releases the owner's claims, then closes the store and the connection |
 
 `harness.close(context)` calls the storage's `close`, so a pi-durable host does not close anything twice. When a call
 that opens throws, the adapter closes what it already opened before rethrowing.
@@ -91,4 +91,4 @@ that opens throws, the adapter closes what it already opened before rethrowing.
 
 - [API](../api/) — every export and what it is for
 - [Options](../options/) — what the entry points take
-- [How it works](../how-it-works/) — the queue, the writer lock, the latch
+- [How it works](../how-it-works/) — the owner lock, the queue, the latch

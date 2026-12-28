@@ -106,8 +106,8 @@ keeps Postgres' semantics, because silently swallowing a failed statement is how
 **The writer lock.** SQLite's `BEGIN IMMEDIATE` takes the write lock at the start of a transaction. Postgres has no
 equivalent, so `transaction()` takes `pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0))` right after
 `BEGIN` — in the same round trip, as `BEGIN; SELECT pg_advisory_xact_lock(…)`. The lock is held until `COMMIT`, which is
-exactly the guarantee the store's check-then-write pattern needs, and it is per schema rather than per table, so two
-stores over one schema serialise rather than deadlock.
+exactly the guarantee the store's check-then-write pattern needs, and it is per schema rather than per table. The
+owner lock keeps a second store out altogether; this one also covers a process from before the owner lock.
 
 ## Adding a construct
 
