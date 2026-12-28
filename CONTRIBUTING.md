@@ -53,6 +53,7 @@ and, because the published artefact is what users install:
 
 ```bash
 DATABASE_URL=… pnpm smoke    # npm pack, install the tarball in an empty project, commit one entry
+pnpm test:docker             # after a change to the connection or the owner lock; needs Docker, takes over a minute
 ```
 
 Formatting is not a gate: there is no formatter configured, and this repository deliberately does not add one without an

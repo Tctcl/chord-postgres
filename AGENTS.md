@@ -65,6 +65,7 @@ pnpm lint                          # oxlint
 pnpm test                          # unit + Postgres suites (vitest)
 pnpm build                         # tsc to dist, with .d.ts
 DATABASE_URL=… pnpm smoke          # pack, install the tarball, commit one entry
+pnpm test:docker                   # vanished host, PgBouncer; starts its own containers, takes over a minute
 pnpm test:watch                    # never exits; never run it in CI
 ```
 
