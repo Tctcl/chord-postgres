@@ -2,7 +2,7 @@
 title: How it works
 description: What chord expects of a store, how this adapter provides it on Postgres, and where the two differences bite.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 chord defines its store as a `SqliteDatabase`: five async SQL methods (`exec`, `run`, `runCounted`, `get`, `all`), plus

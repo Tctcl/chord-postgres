@@ -2,7 +2,7 @@
 title: Wie es funktioniert
 description: Was chord von einem Store erwartet, wie dieser Adapter es auf Postgres bereitstellt und wo die beiden Unterschiede wehtun.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 chord definiert seinen Store als `SqliteDatabase`: fünf asynchrone SQL-Methoden (`exec`, `run`, `runCounted`, `get`,

@@ -77,7 +77,7 @@ Everything else it does not do is on [Limitations](https://tctcl.dev/chord-postg
 | `connection` | — | A `postgres://…` connection string. Pass this or `pool`. |
 | `pool` | — | A node-postgres `Pool` you already have. The store takes one connection from it until `close`. |
 | `owner` | — | `postgresStorage` only: the name pi-durable's tables live under, up to 38 characters. |
-| `schema` | `"chord"` | The Postgres schema for the tables. Created when missing. |
+| `schema` | `"chord"` | The Postgres schema for the tables. Created when missing; otherwise the role needs `USAGE` and `CREATE` on it. |
 | `waitForOwnerMs` | `0` | How long to wait for another process to let go of the store. |
 | `readOnly` | `false` | Look at a store that another process owns. |
 | `onConnectionLost` | — | Called once when the connection is lost. |

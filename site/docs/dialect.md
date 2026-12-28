@@ -2,7 +2,7 @@
 title: The SQL dialect layer
 description: Every SQLite construct chord emits, what it becomes on Postgres, and every construct the translator refuses.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 chord's store generates SQLite SQL. This package runs that SQL on Postgres, so every construct it emits has to be

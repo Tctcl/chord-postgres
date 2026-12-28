@@ -2,7 +2,7 @@
 title: Kompatibilität und Pflege
 description: Welche Versionen festgelegt und getestet sind, unter welcher Annahme dieses Paket gepflegt wird und wie ein chord-Release portiert wird.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 ## Kompatibilität

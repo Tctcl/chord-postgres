@@ -71,6 +71,7 @@ Paket-Smoke-Tests, läuft auf 19.
 - [API](./docs/api/) – jeder Export, beide Einstiegspunkte
 - [Optionen](./docs/options/) – Verbindung, Pool, Schema, Timeouts, owner
 - [Nach einer verlorenen Verbindung](./docs/recovery/) – Storage und Harness neu öffnen
+- [Ein Store oder viele?](./docs/one-store-or-many/) – mehrere Agents in einem Store oder ein Schema pro Mandant
 - [Wie es funktioniert](./docs/how-it-works/) – der Besitzer-Lock, die Queue, der Latch, der Schutz gegen eine zu neue
   Schema-Version
 - [Die SQL-Dialektschicht](./docs/dialect/) – jedes übersetzte und jedes abgelehnte Konstrukt

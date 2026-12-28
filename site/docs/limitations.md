@@ -2,7 +2,7 @@
 title: Limitations
 description: What chord-postgres does not do, and the assumptions it makes about chord, the database and your process.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 These are the limits I know about. Each one is a design decision or an assumption, not a bug waiting to be fixed

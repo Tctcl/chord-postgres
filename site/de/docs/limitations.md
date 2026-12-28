@@ -2,7 +2,7 @@
 title: Grenzen
 description: Was chord-postgres nicht macht und welche Annahmen es über chord, die Datenbank und deinen Prozess trifft.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 Das sind die Grenzen, die ich kenne. Jede ist eine Design-Entscheidung oder eine Annahme, kein Bug, der still auf eine

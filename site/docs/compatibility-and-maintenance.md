@@ -2,7 +2,7 @@
 title: Compatibility and maintenance
 description: What versions are pinned and tested, the assumption this package is maintained on, and how a chord release is ported.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 ## Compatibility
