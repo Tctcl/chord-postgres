@@ -99,6 +99,7 @@ Die vollständige Liste steht unter [Grenzen](./docs/limitations/).
 - [Erste Schritte](./docs/getting-started/) – Installation, pi-durable, chord, Schließen
 - [API](./docs/api/) – jeder Export, beide Einstiegspunkte
 - [Optionen](./docs/options/) – Verbindung, Pool, Schema, Timeouts, owner
+- [Nach einer verlorenen Verbindung](./docs/recovery/) – Storage und Harness neu öffnen
 - [Wie es funktioniert](./docs/how-it-works/) – der Besitzer-Lock, die Queue, der Latch, der Schutz gegen eine zu neue
   Schema-Version
 - [Die SQL-Dialektschicht](./docs/dialect/) – jedes übersetzte und jedes abgelehnte Konstrukt

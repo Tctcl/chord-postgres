@@ -2,7 +2,7 @@
 title: Limitations
 description: What chord-postgres does not do, and the assumptions it makes about chord, the database and your process.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 These are the limits I know about. Each one is a design decision or an assumption, not a bug waiting to be fixed
@@ -71,7 +71,8 @@ through the transaction handle the callback is given.
 
 ## A lost connection is permanent for that database object
 
-There is no transparent reconnect. After `ConnectionLostError` the object is done: close it and open a new one. A
+There is no transparent reconnect. After `ConnectionLostError` the object is done: close it and open a new one,
+as in [Recovering from a lost connection](../recovery/). A
 commit whose connection died may or may not have committed, and the store's in-memory id allocator would not know.
 
 ## `pg` is a peer of your process, not of this package

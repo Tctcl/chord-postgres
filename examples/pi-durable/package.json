@@ -1,0 +1,19 @@
+{
+  "name": "chord-postgres-example",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "db": "docker compose up -d --wait",
+    "db:reset": "docker compose down -v",
+    "start": "node chat.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
+    "chord-postgres": "0.6.0"
+  }
+}

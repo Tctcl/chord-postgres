@@ -2,7 +2,7 @@
 title: Grenzen
 description: Was chord-postgres nicht macht und welche Annahmen es über chord, die Datenbank und deinen Prozess trifft.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 Das sind die Grenzen, die ich kenne. Jede ist eine Design-Entscheidung oder eine Annahme, kein Bug, der still auf eine
@@ -76,7 +76,7 @@ Hänger. Verschachtelte Arbeit läuft über das Transaktions-Handle, das der Cal
 ## Eine verlorene Verbindung ist für dieses Datenbankobjekt endgültig
 
 Es gibt keine transparente Neuverbindung. Nach `ConnectionLostError` ist das Objekt erledigt: schließe es und öffne ein
-neues. Ein Commit, dessen Verbindung gestorben ist, kann committet worden sein oder auch nicht, und der ID-Allocator des
+neues, wie unter [Nach einer verlorenen Verbindung](../recovery/) beschrieben. Ein Commit, dessen Verbindung gestorben ist, kann committet worden sein oder auch nicht, und der ID-Allocator des
 Stores im Speicher würde es nicht erfahren.
 
 ## `pg` ist ein Peer deines Prozesses, nicht dieses Pakets

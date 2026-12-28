@@ -45,7 +45,8 @@ test/                 Postgres-backed suites (conformance, store surface, fail-c
 src/*.test.ts         unit tests colocated with the code they cover
 docs/dialect.md       the construct table, the refusals, and the two non-textual differences
 docs/port-chord-*.md  one note per chord release: what moved and what it cost
-scripts/              package-smoke.mjs: pack, install, commit one entry through pi-durable
+examples/pi-durable/  a runnable chat on Docker Postgres; the smoke test runs it too
+scripts/              package-smoke.mjs: pack, install, commit one entry through pi-durable, run the example
 site/                 the tctcl.de pages: project.json, index.md, docs/** (not published to npm)
 ```
 
@@ -142,7 +143,8 @@ comparison daily and opens the issue; Renovate opens the pull request that moves
 1. Follow `docs/port-chord-template.md` and record the result in `docs/port-chord-<version>.md`. Do this even when nothing
    seems to have changed: a green suite does not show that chord emits no new SQL.
 2. Move the versions together: both peers and both devDependencies in `package.json`, the exclusions in
-   `pnpm-workspace.yaml`, and the three versions `scripts/package-smoke.mjs` installs.
+   `pnpm-workspace.yaml`, and the three versions in `examples/pi-durable/package.json`, which
+   `scripts/package-smoke.mjs` installs too.
 3. Move the prose. `git grep -nF '<old version>' -- . ':!CHANGELOG.md' ':!pnpm-lock.yaml' ':!docs/port-*'` lists it: this
    file, the README, and `site/` in English **and** German. Add a row to each compatibility table; keep the old rows.
 4. A new peer range is breaking for users. Title the pull request `feat(deps)!: support chord and pi-durable <x.y>` and
