@@ -69,6 +69,9 @@ export const DEFAULT_SCHEMA = 'chord'
 /** The default statement timeout: a hung commit fails the store instead of hanging it for ever. */
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000
 
+/** How long opening a connection may take: an unreachable server fails the open instead of hanging it. */
+const CONNECTION_TIMEOUT_MS = 10_000
+
 const SCHEMA_NAME = /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/u
 const INT8 = 20
 const NUMERIC = 1700
@@ -160,7 +163,11 @@ function resolve(options: PostgresDatabaseOptions): Settings {
   if (options.pool !== undefined) {
     return { schema, statementTimeoutMs, pool: options.pool, ownsPool: false }
   }
-  const pool = new Pool({ connectionString: options.connection, max: poolSize })
+  const pool = new Pool({
+    connectionString: options.connection,
+    max: poolSize,
+    connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
+  })
   return { schema, statementTimeoutMs, pool, ownsPool: true }
 }
 
@@ -237,6 +244,13 @@ export class PostgresDatabase implements SqliteDatabase {
   readonly #queue = new SerialQueue()
   readonly #catalog = new Catalog()
   readonly #initialized = new WeakSet<PoolClient>()
+  /**
+   * Hears a connection die while it is handed out. `pg` reports that on the client, where the pool listens only while
+   * the client is idle, and Node ends the process on an `'error'` event nobody hears.
+   */
+  readonly #onClientError = (error: unknown): void => {
+    this.#latch(error)
+  }
   #failure: ConnectionLostError | undefined
   #closed = false
 
@@ -245,9 +259,7 @@ export class PostgresDatabase implements SqliteDatabase {
     // `pg` re-emits an idle connection's death on the pool, and Node treats an unhandled `'error'` event as fatal. It is
     // the earliest warning that a connection is gone — one that no call is waiting on — so it latches the failure too:
     // the alternative is a pool that silently replaces the connection the store's id allocator may already be behind.
-    settings.pool.on('error', (error: unknown) => {
-      this.#latchIfConnectionLoss(error)
-    })
+    settings.pool.on('error', this.#onClientError)
   }
 
   /** The Postgres schema this database's tables live in. */
@@ -289,13 +301,17 @@ export class PostgresDatabase implements SqliteDatabase {
           SQLITE_MASTER_VIEW,
         ].join(';\n') + ';',
       )
-      const version = await client.query<{ version: string }>(
-        `SELECT version FROM ${ADAPTER_TABLE} WHERE singleton = 1`,
+      const version = await client.query<{ version: string; encoding: string }>(
+        `SELECT version, current_setting('server_encoding') AS encoding FROM ${ADAPTER_TABLE} WHERE singleton = 1`,
         [],
       )
+      // The dialect layer answers chord's own encoding check with a constant, so the real one is checked here.
+      const encoding = version.rows[0]?.encoding
+      if (encoding !== 'UTF8') {
+        throw new Error(`chord-postgres: the database's server encoding is ${String(encoding)}, not UTF8`)
+      }
       const found = Number(version.rows[0]?.version ?? 0)
       if (found > ADAPTER_SCHEMA_VERSION) {
-        await client.query('ROLLBACK')
         throw new SchemaTooNewError(found, ADAPTER_SCHEMA_VERSION)
       }
       if (found < ADAPTER_SCHEMA_VERSION) {
@@ -308,11 +324,18 @@ export class PostgresDatabase implements SqliteDatabase {
       this.#latchIfConnectionLoss(error)
       throw error
     } finally {
-      client.release()
+      this.#release(client)
     }
   }
 
   // ------------------------------------------------------------ connections
+
+  /** Hands a client back, and destroys it instead once the failure has latched: a dead socket must not be parked. */
+  #release(client: PoolClient): void {
+    client.release(this.#failure !== undefined)
+    // After `release`, which puts the pool's own listener back: the client is never without one.
+    client.removeListener('error', this.#onClientError)
+  }
 
   /** A client whose `search_path` and `statement_timeout` this adapter has set. */
   async #connect(): Promise<PoolClient> {
@@ -320,6 +343,7 @@ export class PostgresDatabase implements SqliteDatabase {
     let client: PoolClient
     try {
       client = await this.#settings.pool.connect()
+      client.on('error', this.#onClientError)
     } catch (error) {
       this.#latchIfConnectionLoss(error)
       throw error
@@ -328,8 +352,8 @@ export class PostgresDatabase implements SqliteDatabase {
       await this.#initialize(client)
       return client
     } catch (error) {
-      client.release(true)
       this.#latchIfConnectionLoss(error)
+      this.#release(client)
       throw error
     }
   }
@@ -365,8 +389,12 @@ export class PostgresDatabase implements SqliteDatabase {
 
   /** Latches a permanent failure when `error` means the connection is gone. */
   #latchIfConnectionLoss(error: unknown): void {
+    if (isConnectionLoss(error)) this.#latch(error)
+  }
+
+  /** Latches a permanent failure; the first one stays. */
+  #latch(error: unknown): void {
     if (this.#failure !== undefined) return
-    if (!isConnectionLoss(error)) return
     this.#failure = new ConnectionLostError(this.#settings.schema, error)
     // A replaced connection's cached table descriptions could belong to a database someone else has since migrated.
     this.#catalog.clear()
@@ -378,15 +406,10 @@ export class PostgresDatabase implements SqliteDatabase {
     try {
       return await operation(client)
     } catch (error) {
-      if (isConnectionLoss(error)) {
-        // `release(true)` destroys the client instead of parking a dead socket in the idle list.
-        client.release(true)
-        this.#latchIfConnectionLoss(error)
-        throw this.#failure ?? error
-      }
-      throw error
+      this.#latchIfConnectionLoss(error)
+      throw this.#failure ?? error
     } finally {
-      if (this.#failure === undefined) client.release()
+      this.#release(client)
     }
   }
 
@@ -537,15 +560,21 @@ export class PostgresDatabase implements SqliteDatabase {
           throw error
         }
         scope.active = false
-        await client.query('COMMIT')
+        const committed = await client.query('COMMIT')
+        // Postgres answers COMMIT with a successful ROLLBACK when a statement in the transaction had failed. Reporting
+        // that as stored would lose the writes silently.
+        if (committed.command !== 'COMMIT') {
+          throw new Error(
+            'chord-postgres: Postgres rolled the transaction back at COMMIT, because a statement in it had failed',
+          )
+        }
         return result
       } catch (error) {
         this.#latchIfConnectionLoss(error)
         throw this.#failure ?? error
       } finally {
         scope.active = false
-        if (this.#failure === undefined) client.release()
-        else client.release(true)
+        this.#release(client)
       }
     })
   }

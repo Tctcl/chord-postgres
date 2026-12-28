@@ -5,12 +5,11 @@
  * statements, `runCounted`'s count, values the store never binds, a transaction's rollback and handle lifetime, the
  * statement timeout, and what `close` refuses afterwards.
  */
-import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ClosedError, postgresDatabase } from '../src/index.js'
 import type { PostgresDatabase } from '../src/index.js'
-import { databaseUrl, dropSchema, uniqueSchema } from './helpers.js'
+import { databaseUrl, dropSchema, rawQuery, uniqueSchema } from './helpers.js'
 
 const schemas: string[] = []
 
@@ -18,7 +17,7 @@ const schemas: string[] = []
 async function open(options: { statementTimeoutMs?: number } = {}): Promise<PostgresDatabase> {
   const schema = uniqueSchema('exec')
   schemas.push(schema)
-  return await postgresDatabase({ connection: databaseUrl(), schema, ...options }, context)
+  return await postgresDatabase({ connection: databaseUrl(), schema, ...options })
 }
 
 afterAll(async () => {
@@ -146,6 +145,17 @@ describe('executor', () => {
     await expect(concurrent).resolves.toEqual({ one: 1 })
   })
 
+  it('rejects a transaction Postgres rolled back at COMMIT', async () => {
+    // Postgres answers COMMIT with a successful ROLLBACK when a statement in the transaction had failed. A callback that
+    // swallowed that failure must not be told its writes are stored.
+    const swallowed = database.transaction(async (transaction) => {
+      await transaction.run('INSERT INTO txns ("id") VALUES (?)', 50)
+      await transaction.run('INSERT INTO txns ("id") VALUES (?)', 50).catch(() => undefined)
+    })
+    await expect(swallowed).rejects.toThrow(/rolled the transaction back/u)
+    expect(await database.all('SELECT "id" FROM txns WHERE "id" = ?', 50)).toEqual([])
+  })
+
   it('rejects everything after close, and nothing on a second close', async () => {
     const closed = await open()
     await closed.close()
@@ -177,6 +187,20 @@ describe('the statement timeout', () => {
       expect(setting?.setting).toBe('0')
     } finally {
       await database.close()
+    }
+  })
+})
+
+describe('the server encoding', () => {
+  it('refuses a database that is not UTF-8 and leaves nothing in it', async () => {
+    const name = uniqueSchema('latin')
+    await rawQuery(`CREATE DATABASE "${name}" ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`)
+    const url = new URL(databaseUrl())
+    url.pathname = `/${name}`
+    try {
+      await expect(postgresDatabase({ connection: url.href })).rejects.toThrow(/encoding is LATIN1, not UTF8/u)
+    } finally {
+      await rawQuery(`DROP DATABASE "${name}" WITH (FORCE)`)
     }
   })
 })

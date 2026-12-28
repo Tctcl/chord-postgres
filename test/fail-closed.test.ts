@@ -42,10 +42,76 @@ async function killBackend(pid: number): Promise<void> {
 }
 
 describe('a lost connection', () => {
+  // `pg` emits `'error'` on the client itself when a connection it handed out dies. Without a listener that is an
+  // uncaught exception, which ends the host process; vitest fails the run on one, so these cases cover that as well.
+  it('fails the statement that was running', async () => {
+    const schema = uniqueSchema('failquery')
+    schemas.push(schema)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema })
+    try {
+      const pid = (await database.get<{ pid: number }>('SELECT pg_backend_pid() AS pid'))?.pid as number
+      const running = database.all('SELECT pg_sleep(20) AS "s"').catch((error: unknown) => error)
+      await settle()
+      await killBackend(pid)
+      expect(await running).toBeInstanceOf(ConnectionLostError)
+      await settle()
+      await expect(database.all('SELECT 1 AS one')).rejects.toBeInstanceOf(ConnectionLostError)
+    } finally {
+      await expect(database.close()).resolves.toBeUndefined()
+    }
+  })
+
+  it('fails a transaction whose connection dies between two statements', async () => {
+    const schema = uniqueSchema('failtx')
+    schemas.push(schema)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema })
+    try {
+      await database.run('CREATE TABLE kept ("id" bigint PRIMARY KEY)')
+      const transaction = database.transaction(async (executor) => {
+        await executor.run('INSERT INTO kept ("id") VALUES (?)', 1)
+        const row = await executor.get<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+        await killBackend(row?.pid as number)
+        // Nothing is running on the connection while it dies: the host is busy elsewhere inside its callback.
+        await settle()
+        await executor.run('INSERT INTO kept ("id") VALUES (?)', 2)
+      })
+      await expect(transaction).rejects.toBeInstanceOf(ConnectionLostError)
+      expect(await rawQuery(`SELECT "id" FROM "${schema}".kept`)).toEqual([])
+    } finally {
+      await expect(database.close()).resolves.toBeUndefined()
+    }
+  })
+
+  it('still closes when an idle connection died while another was answering', async () => {
+    const schema = uniqueSchema('failidle')
+    schemas.push(schema)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema })
+    // A read and a transaction side by side make the pool open a second connection.
+    const [read, transaction] = await Promise.all([
+      database.get<{ pid: number }>('SELECT pg_backend_pid() AS pid, pg_sleep(0.3) AS "s"'),
+      database.transaction(async (executor) => await executor.get<{ pid: number }>('SELECT pg_backend_pid() AS pid')),
+    ])
+    const pids = [read?.pid, transaction?.pid]
+    const running = database.all('SELECT pg_sleep(1) AS "s"')
+    await settle()
+    const idle = await rawQuery<{ pid: number }>(
+      `SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[]) AND state = 'idle'`,
+      [pids],
+    )
+    expect(idle).toHaveLength(1)
+    await killBackend(idle[0]?.pid as number)
+    await running
+    const closed = await Promise.race([
+      database.close().then(() => 'closed'),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3_000)),
+    ])
+    expect(closed).toBe('closed')
+  })
+
   it('latches a permanent failure and refuses to reconnect', async () => {
     const schema = uniqueSchema('fail')
     schemas.push(schema)
-    const database = await postgresDatabase({ connection: databaseUrl(), schema }, context)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema })
     try {
       const pid = (await database.get<{ pid: number }>('SELECT pg_backend_pid() AS pid'))?.pid
       expect(pid).toBeGreaterThan(0)
@@ -71,7 +137,7 @@ describe('a lost connection', () => {
   it('fails the store’s commit, and the store with it', async () => {
     const schema = uniqueSchema('failstore')
     schemas.push(schema)
-    const database = await postgresDatabase({ connection: databaseUrl(), schema }, context)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema })
     const { openStore, sqliteBackend } = await import('@earendil-works/chord')
     const store = await openStore(sqliteBackend(database), context)
     try {

@@ -361,7 +361,8 @@ describe('declared tables', () => {
         {
           order: 'write',
           apply: async (step) => {
-            const where = query(Item).where((t) => prefix(t.name, 'ﬀ')).condition
+            const { condition: where } = query(Item).where((t) => prefix(t.name, 'ﬀ'))
+            if (where === undefined) throw new Error('the query has no condition')
             const statement = item.sql.updateWhere(where, { rank: 99 }, new Map())
             await step.run(statement.sql, ...statement.params)
             return []
@@ -379,7 +380,8 @@ describe('declared tables', () => {
         {
           order: 'write',
           apply: async (step) => {
-            const where = query(Item).where((t) => inArray(t.id, [100, 101])).condition
+            const { condition: where } = query(Item).where((t) => inArray(t.id, [100, 101]))
+            if (where === undefined) throw new Error('the query has no condition')
             const statement = item.sql.deleteWhere(where)
             await step.run(statement.sql, ...statement.params)
             return []
@@ -538,7 +540,7 @@ describe('export and import', () => {
     expect(parts.length).toBeGreaterThan(2)
 
     const imported = uniqueSchema('import')
-    const database = await postgresDatabase({ connection: databaseUrl(), schema: imported }, context)
+    const database = await postgresDatabase({ connection: databaseUrl(), schema: imported })
     try {
       const restored = await importStore(sqliteBackend(database), parts, context)
       expect(restored.lastSeq).toBe(store.lastSeq)

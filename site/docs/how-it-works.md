@@ -24,7 +24,7 @@ chord's SQL is written for SQLite's type and comparison rules. The ones with vis
 | `json(...)` columns are `TEXT` | `text`, unchanged | chord serialises and parses the JSON itself; a `jsonb` column would return a parsed object and break the codec. |
 | `INSERT OR REPLACE` | `INSERT … ON CONFLICT (key) DO UPDATE` | Postgres will not infer a conflict target, so the primary key is read from the catalogue, once per table. |
 | scalar `max(a, b)` is `NULL` if any argument is | `CASE WHEN … IS NULL … ELSE GREATEST(a, b) END` | Postgres' `GREATEST` ignores `NULL`s, which would turn a cleared value into a value. |
-| `PRAGMA encoding` | `SELECT 'UTF-8' AS encoding` | Postgres stores valid UTF-8 or rejects the value. |
+| `PRAGMA encoding` | `SELECT 'UTF-8' AS encoding` | The adapter checks the server's real encoding when it opens and refuses anything but UTF-8. |
 | `sqlite_master` | a view of the same name over `pg_catalog` | chord's import asks it whether the store exists yet. |
 | DDL inside a transaction | unchanged | Postgres DDL is transactional, so `evolveTable`'s migrations commit or roll back with their commit. |
 
@@ -77,11 +77,12 @@ only learns the new `next_id` from the reply that never arrived — so a transpa
 a lost transaction already used. A `pg` pool would normally reconnect for you; this adapter latches instead. `close()`
 always works, which is how you recover.
 
-The adapter notices a lost connection three ways:
+The adapter notices a lost connection four ways:
 
 1. a statement failing with a connection-class error (SQLSTATE `08xxx`, `57P0x`) or a socket errno;
 2. the pool reporting an idle connection's death (`'error'` on the pool, which `pg` emits when no call is waiting);
-3. a rollback that fails.
+3. the connection dying while it is handed out, between two statements of a transaction (`'error'` on the client);
+4. a rollback that fails.
 
 `isConnectionLoss(error)` is that classification, exported so a host can apply the same rule. The test that proves the
 latch kills the adapter's own backend with `pg_terminate_backend`; it injects the real failure rather than a simulated
