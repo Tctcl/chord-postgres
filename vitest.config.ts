@@ -10,6 +10,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    // These start containers and wait for Postgres' timeouts: `pnpm test:docker`.
+    exclude: ['test/docker/**'],
     restoreMocks: true,
     clearMocks: true,
     // A suite that connects to Postgres and commits is slower than a unit test; one that waits for an owner to let go

@@ -96,13 +96,15 @@ const OWNER_POLL_MS = 250
 
 /**
  * Session settings for a connection that is held for the store's whole life. The server must notice within about a
- * minute that the owner's host is gone, or its lock would keep a replacement out until the operating system's own
- * keepalive (two hours on Linux); and it must not end the session for being idle.
+ * minute and a half that the owner's host is gone, or its lock would keep a replacement out for as long as the operating system
+ * keeps trying: on Linux two hours on a quiet connection (the keepalives), about 15 minutes with an answer on the wire
+ * (`tcp_user_timeout`). And it must not end the session for being idle.
  */
 const SESSION_SETTINGS = [
   'SET tcp_keepalives_idle = 30',
   'SET tcp_keepalives_interval = 10',
   'SET tcp_keepalives_count = 3',
+  'SET tcp_user_timeout = 60000',
   'SET idle_session_timeout = 0',
 ]
 

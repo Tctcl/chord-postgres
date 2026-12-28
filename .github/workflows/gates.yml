@@ -61,9 +61,35 @@ jobs:
       - name: Test
         run: pnpm test
 
+  # A host that loses power and a pooler in transaction mode. The suite starts its own containers and waits more than a
+  # minute for Postgres' timeouts, so it runs beside the others.
+  network:
+    name: network
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Enable Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test:docker
+
   gates:
     name: gates
-    needs: postgres
+    needs: [postgres, network]
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

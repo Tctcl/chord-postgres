@@ -127,7 +127,7 @@ Every entry point takes the same database options:
 
 ### Session settings
 
-The adapter holds one connection from open to close and sets `search_path`, `statement_timeout`, TCP keepalives and
+The adapter holds one connection from open to close and sets `search_path`, `statement_timeout`, TCP timeouts and
 `idle_session_timeout` on it. A connection from your own `pool` is destroyed on `close`, so none of that reaches your
 queries.
 
