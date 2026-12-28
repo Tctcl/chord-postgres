@@ -55,6 +55,7 @@
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:docker": "vitest run --config vitest.docker.config.ts",
     "prepare": "husky",
     "smoke": "node scripts/package-smoke.mjs"
   },

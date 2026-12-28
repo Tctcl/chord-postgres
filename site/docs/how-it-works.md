@@ -65,8 +65,8 @@ could die alone, and then two stores would write until the first one noticed.
 What that means in practice:
 
 - **A crashed process** frees the schema when the server ends its session: at once when the socket closes, within about
-  a minute when the whole host is gone. The adapter sets the session's TCP keepalive for that; the default is two hours
-  on Linux.
+  a minute and a half when the whole host is gone. The adapter sets the session's TCP timeouts for that; with Linux' defaults it
+  can take two hours.
 - **A restart that overlaps the old process** waits for it with `waitForOwnerMs`.
 - **A transaction pooler** (PgBouncer in `transaction` mode, Neon's `-pooler` host) moves a client between server
   sessions, so it cannot carry the lock. Every transaction checks in its first round trip that the session is still the

@@ -58,12 +58,13 @@ Der Adapter richtet seine eine Verbindung beim Öffnen ein:
 SET search_path TO "<schema>";
 SET statement_timeout = <statementTimeoutMs>;
 SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3;
+SET tcp_user_timeout = 60000;
 SET idle_session_timeout = 0;
 SET default_transaction_read_only = on;  -- only with readOnly
 ```
 
-`search_path` ist das, was chords unqualifizierte Tabellennamen im Schema des Adapters landen lässt. Mit den Keepalives
-merkt der Server nach etwa einer Minute, dass der Host des Besitzers weg ist, und `idle_session_timeout` verhindert, dass
+`search_path` ist das, was chords unqualifizierte Tabellennamen im Schema des Adapters landen lässt. Mit den TCP-Timeouts
+merkt der Server nach höchstens etwa anderthalb Minuten, dass der Host des Besitzers weg ist, und `idle_session_timeout` verhindert, dass
 ein serverweites Limit einen ruhigen Store beendet.
 
 Eine Verbindung aus deinem `pool` wird bei `close` zerstört statt zurückgegeben, deine eigenen Queries bekommen davon

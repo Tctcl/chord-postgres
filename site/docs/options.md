@@ -57,12 +57,13 @@ The adapter sets up its one connection when it opens:
 SET search_path TO "<schema>";
 SET statement_timeout = <statementTimeoutMs>;
 SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3;
+SET tcp_user_timeout = 60000;
 SET idle_session_timeout = 0;
 SET default_transaction_read_only = on;  -- only with readOnly
 ```
 
-`search_path` is what makes chord's unqualified table names land in the adapter's schema. The keepalives let the server
-notice within about a minute that the owner's host is gone, and `idle_session_timeout` keeps a server-wide limit from
+`search_path` is what makes chord's unqualified table names land in the adapter's schema. The TCP timeouts let the server
+notice within about a minute and a half that the owner's host is gone, and `idle_session_timeout` keeps a server-wide limit from
 ending a quiet store.
 
 A connection that came from your `pool` is destroyed on `close` instead of handed back, so none of this reaches your own

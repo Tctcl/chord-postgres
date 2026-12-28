@@ -66,8 +66,8 @@ eigenen Verbindung könnte allein sterben, und dann würden zwei Stores schreibe
 Was das praktisch heißt:
 
 - **Ein abgestürzter Prozess** gibt das Schema frei, sobald der Server seine Session beendet: sofort, wenn der Socket
-  zugeht, nach etwa einer Minute, wenn der ganze Host weg ist. Dafür stellt der Adapter das TCP-Keepalive der Session
-  ein; die Vorgabe unter Linux sind zwei Stunden.
+  zugeht, nach höchstens etwa anderthalb Minuten, wenn der ganze Host weg ist. Dafür stellt der Adapter die TCP-Timeouts der Session
+  ein; mit den Vorgaben von Linux kann es zwei Stunden dauern.
 - **Ein Neustart, der sich mit dem alten Prozess überschneidet**, wartet mit `waitForOwnerMs` auf ihn.
 - **Ein Transaktions-Pooler** (PgBouncer im Modus `transaction`, Neons `-pooler`-Host) verschiebt einen Client zwischen
   Server-Sessions und kann den Lock deshalb nicht tragen. Jede Transaktion prüft in ihrem ersten Round Trip, ob die
