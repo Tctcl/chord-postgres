@@ -14,7 +14,7 @@
  * ```
  *
  * One difference from SQLite is deliberate. `StoreStorage.close` leaves the store open, because the store is the app's;
- * here this call opened the store for the storage alone, so the storage's `close` closes it too — and with it the pool.
+ * here this call opened the store for the storage alone, so the storage's `close` closes it too — and with it the connection.
  * A host that wants several ownered storages on one store opens the store itself and calls
  * `StoreStorage.open(store, owner, context)`.
  */
@@ -200,8 +200,8 @@ class StoreStorageStorage implements PostgresStorage {
   }
 
   /**
-   * Releases the owner's claims and then closes the store (and the pool), which `StoreStorage` alone would leave open.
-   * Both steps run even when the first throws, so a failed close never leaves the process holding a pool.
+   * Releases the owner's claims and then closes the store (and the connection), which `StoreStorage` alone would leave open.
+   * Both steps run even when the first throws, so a failed close never leaves the process holding a connection.
    */
   async close(context: Context): Promise<void> {
     try {

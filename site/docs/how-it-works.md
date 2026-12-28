@@ -38,7 +38,7 @@ transaction finishes. The reason is that the store hands out raw reads while it 
 id allocator — and it advances that state only after `COMMIT`. A read that slipped in before the commit would see rows
 the store does not yet account for.
 
-SQLite gets this from one connection and one lock. Here it is a serial queue: every `exec`, `run`, `runCounted`, `get`,
+SQLite gets this from one connection and one lock. Here it is one connection and a serial queue: every `exec`, `run`, `runCounted`, `get`,
 `all` and `transaction` waits for the one before it, and a transaction holds the queue for its entire callback.
 
 Two deviations from chord's SQLite adapters, both deliberate:
@@ -48,24 +48,56 @@ Two deviations from chord's SQLite adapters, both deliberate:
   hang.
 - **A transaction handle is invalid after its callback settles**, exactly as the contract requires.
 
-## The writer lock
+## One owner per schema
 
-SQLite's `BEGIN IMMEDIATE` takes the write lock when the transaction starts. Postgres' `BEGIN` takes nothing, so a
-check-then-write in one transaction could interleave with another writer's commit.
-
-`transaction(callback)` therefore takes a Postgres advisory lock right after `BEGIN`, in the same round trip:
+chord's store keeps its last seq and its id allocator in memory. A second store on the same schema would hand out the
+same ids, however well the two serialise their transactions. So opening a schema takes a lock for as long as the
+database is open, and a second open is refused with `StoreInUseError`:
 
 ```sql
-BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+SELECT pg_try_advisory_lock(hashtextextended('chord-postgres-owner:<schema>', 0));
 ```
 
-The lock is held until `COMMIT` or `ROLLBACK`, is scoped to the schema rather than a table, and works across processes:
-two stores over one schema serialise instead of interleaving. When the callback rejects, the transaction is rolled back
-and the same error is rethrown; if the rollback fails too, the rejection is an `AggregateError`, as the contract
-requires.
+**The lock lives on the connection that does the writing.** The adapter holds exactly one connection from open to
+close. Whoever loses the lock has lost that connection, and with it the means to write. A lock on a connection of its own
+could die alone, and then two stores would write until the first one noticed.
 
-Opening the schema takes its own advisory lock (`chord-postgres-open:<schema>`) around the `CREATE SCHEMA IF NOT
-EXISTS` and the adapter's bookkeeping, so two processes starting at once cannot race each other into an error.
+What that means in practice:
+
+- **A crashed process** frees the schema when the server ends its session: at once when the socket closes, within about
+  a minute and a half when the whole host is gone. The adapter sets the session's TCP timeouts for that; with Linux' defaults it
+  can take two hours.
+- **A restart that overlaps the old process** waits for it with `waitForOwnerMs`.
+- **A transaction pooler** (PgBouncer in `transaction` mode, Neon's `-pooler` host) moves a client between server
+  sessions, so it cannot carry the lock. Every transaction checks in its first round trip that the session is still the
+  one that took the lock, and fails with `ConnectionLostError` before writing when it is not.
+- **A viewer** opens with `readOnly: true`. It takes no lock, Postgres refuses its writes, and each of its transactions
+  reads one snapshot.
+
+Which session owns a schema right now:
+
+```sql
+SELECT a.pid, a.client_addr, a.application_name, a.backend_start
+FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('chord-postgres-owner:chord', 0);
+```
+
+## The writer lock
+
+SQLite's `BEGIN IMMEDIATE` takes the write lock when the transaction starts. Postgres' `BEGIN` takes nothing, so
+`transaction(callback)` takes an advisory lock right after it, in the same round trip:
+
+```sql
+BEGIN; SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+```
+
+With one owner per schema this lock has nobody left to compete with, except a process that still runs a chord-postgres
+from before the owner lock. That is why it stays.
+
+When the callback rejects, the transaction is rolled back and the same error is rethrown; if the rollback fails too, the
+rejection is an `AggregateError`, as the contract requires. When a statement failed and the callback swallowed that,
+Postgres answers `COMMIT` with a rollback, and the transaction rejects instead of reporting writes that are not there.
 
 ## Fail closed
 
@@ -74,15 +106,14 @@ until you close it and open a new one.
 
 This is deliberate. A commit whose connection died may or may not have committed, and the store's in-memory id allocator
 only learns the new `next_id` from the reply that never arrived — so a transparent reconnect could hand out an id that
-a lost transaction already used. A `pg` pool would normally reconnect for you; this adapter latches instead. `close()`
-always works, which is how you recover.
+a lost transaction already used. It would also have given up the schema's lock in between. `close()` always works, which
+is how you recover; `onConnectionLost` tells you when to.
 
-The adapter notices a lost connection four ways:
+The adapter notices a lost connection three ways:
 
 1. a statement failing with a connection-class error (SQLSTATE `08xxx`, `57P0x`) or a socket errno;
-2. the pool reporting an idle connection's death (`'error'` on the pool, which `pg` emits when no call is waiting);
-3. the connection dying while it is handed out, between two statements of a transaction (`'error'` on the client);
-4. a rollback that fails.
+2. the connection dying while nothing runs on it (`'error'` on the client);
+3. a transaction answered by another server session than the one that took the lock.
 
 `isConnectionLoss(error)` is that classification, exported so a host can apply the same rule. The test that proves the
 latch kills the adapter's own backend with `pg_terminate_backend`; it injects the real failure rather than a simulated

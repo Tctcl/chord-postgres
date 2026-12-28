@@ -113,8 +113,8 @@ verliert.
 Äquivalent, `transaction()` nimmt also direkt nach `BEGIN`
 `pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0))` – im selben Round Trip, als
 `BEGIN; SELECT pg_advisory_xact_lock(…)`. Der Lock wird bis `COMMIT` gehalten, genau die Garantie, die das
-Prüfen-dann-Schreiben-Muster des Stores braucht, und er gilt pro Schema statt pro Tabelle, zwei Stores auf einem Schema
-serialisieren also, statt in einen Deadlock zu laufen.
+Prüfen-dann-Schreiben-Muster des Stores braucht, und er gilt pro Schema statt pro Tabelle. Einen zweiten Store hält schon
+der Besitzer-Lock draußen; dieser hier deckt auch einen Prozess aus der Zeit davor ab.
 
 ## Ein Konstrukt hinzufügen
 

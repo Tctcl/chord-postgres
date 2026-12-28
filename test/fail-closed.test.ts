@@ -82,43 +82,26 @@ describe('a lost connection', () => {
     }
   })
 
-  it('still closes when an idle connection died while another was answering', async () => {
-    const schema = uniqueSchema('failidle')
-    schemas.push(schema)
-    const database = await postgresDatabase({ connection: databaseUrl(), schema })
-    // A read and a transaction side by side make the pool open a second connection.
-    const [read, transaction] = await Promise.all([
-      database.get<{ pid: number }>('SELECT pg_backend_pid() AS pid, pg_sleep(0.3) AS "s"'),
-      database.transaction(async (executor) => await executor.get<{ pid: number }>('SELECT pg_backend_pid() AS pid')),
-    ])
-    const pids = [read?.pid, transaction?.pid]
-    const running = database.all('SELECT pg_sleep(1) AS "s"')
-    await settle()
-    const idle = await rawQuery<{ pid: number }>(
-      `SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[]) AND state = 'idle'`,
-      [pids],
-    )
-    expect(idle).toHaveLength(1)
-    await killBackend(idle[0]?.pid as number)
-    await running
-    const closed = await Promise.race([
-      database.close().then(() => 'closed'),
-      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3_000)),
-    ])
-    expect(closed).toBe('closed')
-  })
-
   it('latches a permanent failure and refuses to reconnect', async () => {
     const schema = uniqueSchema('fail')
     schemas.push(schema)
-    const database = await postgresDatabase({ connection: databaseUrl(), schema })
+    const lost: ConnectionLostError[] = []
+    const database = await postgresDatabase({
+      connection: databaseUrl(),
+      schema,
+      onConnectionLost: (error) => lost.push(error),
+    })
     try {
       const pid = (await database.get<{ pid: number }>('SELECT pg_backend_pid() AS pid'))?.pid
       expect(pid).toBeGreaterThan(0)
       expect(await database.all('SELECT 1 AS one')).toEqual([{ one: 1 }])
 
+      expect(lost).toEqual([])
       await killBackend(pid as number)
       await settle()
+      // The host hears of it without asking, and once.
+      expect(lost).toHaveLength(1)
+      expect(lost[0]).toBeInstanceOf(ConnectionLostError)
 
       // Every later call rejects with this adapter's own error, whether or not the socket has been declared dead yet:
       // a statement that reaches the dead socket fails and latches, and one that starts afterwards is refused.
@@ -126,6 +109,7 @@ describe('a lost connection', () => {
       await expect(database.get('SELECT 1 AS one')).rejects.toBeInstanceOf(ConnectionLostError)
       await expect(database.run('SELECT 1')).rejects.toBeInstanceOf(ConnectionLostError)
       await expect(database.transaction(async () => undefined)).rejects.toBeInstanceOf(ConnectionLostError)
+      expect(lost).toHaveLength(1)
     } finally {
       // Closing is the one thing that must still work, or a host could never let go of the pool.
       await expect(database.close()).resolves.toBeUndefined()

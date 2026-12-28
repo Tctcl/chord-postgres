@@ -20,7 +20,7 @@ const harness = await Harness.open(storage, { registry, models }, context)
 ```
 
 That is the whole pi-durable setup. `storage.close(context)` (which `harness.close(context)` calls) closes the store and
-the pool with it.
+the connection with it.
 
 ```bash
 pnpm add chord-postgres @earendil-works/chord @earendil-works/pi-durable
@@ -40,9 +40,8 @@ chord's store speaks SQLite's dialect through a small executor interface. Two th
 2. **The contract is a queue, so everything is serialised.** chord's `SqliteDatabase` documentation requires an adapter
    to "queue unrelated operations and other transactions until the transaction finishes", because the store hands out
    raw reads and advances its in-memory `lastSeq` only after `COMMIT`. SQLite serialises everything on one connection;
-   this adapter does it with a queue, like chord's own Cloudflare adapter. A Postgres `BEGIN` also gives no writer lock
-   the way `BEGIN IMMEDIATE` does, so each transaction takes an advisory lock on the schema — that is what makes two
-   writers safe.
+   this adapter does it with one connection and a queue, like chord's own Cloudflare adapter. That connection also holds
+   an advisory lock on the schema, so a second store is refused.
 
 Neither decision needed a chord change, and `StoreStorage` needed none of its own code ported.
 
@@ -65,9 +64,10 @@ Every export, and what it is for.
 | `postgresDatabase(options)` | Opens the schema and returns a `PostgresDatabase`: chord's `SqliteDatabase` over a node-postgres pool. |
 | `postgresBackend(options)` | `sqliteBackend(await postgresDatabase(options))` — what `openStore`/`importStore` take. |
 | `openPostgresStore(options, context)` | Publishes a chord store on Postgres: the database, the backend, `openStore`. Resolves with chord's `ChordStore`. |
-| `PostgresDatabase` | The class behind `postgresDatabase`. `schema` is the Postgres schema; `close()` ends the pool this adapter created (a borrowed pool is left open). |
+| `PostgresDatabase` | The class behind `postgresDatabase`. `schema` is the Postgres schema; `close()` ends the connection and lets go of the schema (a pool it came from is left open). |
 | `PostgresDatabaseOptions`, `PostgresStoreOptions`, `PostgresStore` | The option and return types (`PostgresStore` is `Awaited<ReturnType<typeof openStore>>`, so it follows chord). |
-| `DEFAULT_SCHEMA`, `DEFAULT_STATEMENT_TIMEOUT_MS` | `"chord"` and `30000`. |
+| `DEFAULT_SCHEMA`, `DEFAULT_STATEMENT_TIMEOUT_MS`, `DEFAULT_CONNECTION_TIMEOUT_MS` | `"chord"`, `30000` and `10000`. |
+| `StoreInUseError` | Another store has the schema open for writing. |
 | `ConnectionLostError` | The connection died; this database object is unusable for good. Carries the driver error as `cause`. |
 | `ClosedError` | The database or a transaction handle was already closed, or a statement was issued on the database inside its own transaction. |
 | `SchemaTooNewError` | The schema holds a newer version of this adapter's own objects. `found` and `supported` say which. |
@@ -111,9 +111,12 @@ Every entry point takes the same database options:
 | Option | Default | What it does |
 | --- | --- | --- |
 | `connection` | — | A `postgres://…` connection string. Exactly one of `connection` and `pool` is required. |
-| `pool` | — | An existing node-postgres `Pool`. **It must be dedicated to this adapter** (see the session settings below). |
+| `pool` | — | An existing node-postgres `Pool`. The adapter takes one connection from it and keeps it until `close`. |
 | `schema` | `"chord"` | The Postgres schema the store lives in. Created when missing. A plain identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
-| `poolSize` | `4` | The pool's `max`, when this adapter creates the pool. |
+| `waitForOwnerMs` | `0` | How long to wait for another store to let go of the schema before `StoreInUseError`. |
+| `readOnly` | `false` | Opens the store beside its owner, to look at it: no ownership, and Postgres refuses every write. |
+| `onConnectionLost` | — | Called once with the `ConnectionLostError` when the connection is lost. |
+| `connectionTimeoutMs` | `10000` | How long opening the connection may take, with `connection`. |
 | `statementTimeoutMs` | `30000` | Postgres' `statement_timeout` for this adapter's statements; `0` disables it. A hung commit should fail the store, not hang it. |
 
 `postgresStorage` adds one:
@@ -124,10 +127,9 @@ Every entry point takes the same database options:
 
 ### Session settings
 
-For every connection it uses, the adapter runs `SET search_path TO "<schema>"` and, when a timeout is configured,
-`SET statement_timeout`. `search_path` is what makes chord's unqualified table names land in the adapter's schema, so it
-is not optional — and it is why a `pool` you pass in must be this adapter's alone. With a connection string the adapter
-creates (and closes) its own pool.
+The adapter holds one connection from open to close and sets `search_path`, `statement_timeout`, TCP timeouts and
+`idle_session_timeout` on it. A connection from your own `pool` is destroyed on `close`, so none of that reaches your
+queries.
 
 ## What SQLite gives chord, and what Postgres has to be told
 
@@ -160,11 +162,10 @@ Also worth knowing:
 A lost connection is permanent for the database object that lost it. Every later call rejects with `ConnectionLostError`
 until you close it and open a new one. This is deliberate: a commit whose connection died may or may not have
 committed, and the store's in-memory id allocator only learns the new `next_id` from the reply that never arrived — so a
-transparent reconnect could hand out an id a lost transaction already used. A `pg` pool would normally reconnect for you;
-this adapter latches instead.
+transparent reconnect could hand out an id a lost transaction already used. This adapter latches instead.
 
-The adapter notices a lost connection three ways: a statement failing with a connection-class error (SQLSTATE `08xxx`,
-`57P0x`) or a socket errno, the pool reporting an idle connection's death, and a rollback that fails. `close()` always
+The adapter notices a lost connection when a statement fails with a connection-class error (SQLSTATE `08xxx`, `57P0x`) or
+a socket errno, and when the connection dies while nothing runs on it. `close()` always
 works, which is how you recover.
 
 `test/fail-closed.test.ts` kills the adapter's own backend with `pg_terminate_backend` and proves the latch.
@@ -175,11 +176,11 @@ works, which is how you recover.
 `BEGIN` and the writer lock are one round trip:
 
 ```sql
-BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
+BEGIN; SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended('chord-postgres:<schema>', 0));
 ```
 
 The advisory lock is what SQLite's `BEGIN IMMEDIATE` gives chord for free: one writer at a time over this schema, so a
-check-then-write cannot interleave with another store's commit — in another process too. When the callback rejects, the
+check-then-write cannot interleave with the commit of a process from before the owner lock. When the callback rejects, the
 transaction is rolled back and that same error is rethrown; if the rollback fails as well, the rejection is an
 `AggregateError`, as the contract requires.
 
@@ -212,10 +213,9 @@ statement, and no statement hides behind a savepoint.
 - **The store's SQL dialect is verified, not guaranteed.** The translator handles exactly the statements chord 1.12.0's
   store generates (plus pi-durable's document-address migration); a chord release that generates a new construct
   makes this package throw rather than mis-write. That is the maintenance contract, below.
-- **One writer per store.** chord assumes one writer per session: two `openPostgresStore` calls on one schema do not
-  corrupt each other's rows (the advisory lock serialises them), but their in-memory `lastSeq`/id-allocator state is
-  each store's own, so their metadata row is last-writer-wins. Use one store per schema, and open several *storages* on
-  it instead (`StoreStorage.open(store, owner, context)`).
+- **One writer per store.** A second store on the same schema is refused with `StoreInUseError`. Open several *storages*
+  on one store (`StoreStorage.open(store, owner, context)`), or look on from another process with `readOnly`.
+- **No transaction pooler.** The ownership is a session lock, so connect directly or through a pooler in session mode.
 - **Text is UTF-8 byte order, or nothing.** A database whose server encoding is not UTF-8 cannot be used: the `COLLATE
   "C"` order that chord depends on would not match its code-point comparison. Postgres' default (`UTF8`) is fine.
 - **`COLLATE "C"` is per column** and set by the adapter's DDL; a column added to a chord store by something else will not

@@ -54,14 +54,14 @@ import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { openStore, defineTable, int, str } from '@earendil-works/chord'
 
-// the common case: a store, closed once, owning its pool
+// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
 
 // or wire chord yourself
 const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` und `importStore` schließen das Backend, das sie bekommen; ein so geöffneter Store besitzt also seinen Pool:
+`openStore` und `importStore` schließen das Backend, das sie bekommen; ein so geöffneter Store besitzt also seine Verbindung:
 `store.close` ist alles, was zu tun bleibt.
 
 `postgresDatabase` ist die rohe Form, für einen Host, der die `SqliteDatabase` selbst will – für ein eigenes Backend
@@ -77,13 +77,14 @@ await database.close()
 
 ## Schließen
 
-Schließen ist Sache des Aufrufers, und so wird der Pool freigegeben.
+Schließen ist Sache des Aufrufers. Es gibt das Schema für den nächsten Prozess frei, und ein offener Store hält den
+Node-Prozess am Leben.
 
 | Geöffnet hast du | Schließen mit |
 | --- | --- |
-| `postgresDatabase` | `database.close()` – beendet den Pool, den dieser Adapter angelegt hat, und lässt einen geliehenen Pool offen |
-| `postgresBackend` / `openPostgresStore` | dem `close` des Stores – `openStore` schließt das Backend, und das schließt den Pool |
-| `postgresStorage` | `storage.close(context)` – gibt die Belegungen des Owners frei und schließt dann Store und Pool |
+| `postgresDatabase` | `database.close()` – beendet die Verbindung und lässt einen Pool, aus dem sie kam, offen |
+| `postgresBackend` / `openPostgresStore` | dem `close` des Stores – `openStore` schließt das Backend, und das beendet die Verbindung |
+| `postgresStorage` | `storage.close(context)` – gibt die Belegungen des Owners frei und schließt dann Store und Verbindung |
 
 `harness.close(context)` ruft das `close` des Storages auf, ein pi-durable-Host schließt also nichts doppelt. Wenn ein
 Aufruf, der öffnet, wirft, schließt der Adapter das, was er bereits geöffnet hat, bevor er den Fehler weiterreicht.
@@ -92,4 +93,4 @@ Aufruf, der öffnet, wirft, schließt der Adapter das, was er bereits geöffnet 
 
 - [API](../api/) – jeder Export und wofür er da ist
 - [Optionen](../options/) – was die Einstiegspunkte nehmen
-- [Wie es funktioniert](../how-it-works/) – die Queue, die Schreibsperre, der Latch
+- [Wie es funktioniert](../how-it-works/) – der Besitzer-Lock, die Queue, der Latch

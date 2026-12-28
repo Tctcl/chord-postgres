@@ -21,11 +21,17 @@ import { openStore } from '@earendil-works/chord'
 import type { PostgresDatabaseOptions } from './database.js'
 import { postgresDatabase } from './database.js'
 
-export { DEFAULT_SCHEMA, DEFAULT_STATEMENT_TIMEOUT_MS, PostgresDatabase, postgresDatabase } from './database.js'
+export {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  DEFAULT_SCHEMA,
+  DEFAULT_STATEMENT_TIMEOUT_MS,
+  PostgresDatabase,
+  postgresDatabase,
+} from './database.js'
 export type { PostgresDatabaseOptions } from './database.js'
 export { CONSTRUCTS, UnsupportedSqlError } from './dialect.js'
 export type { ColumnKind, TableInfo } from './dialect.js'
-export { ClosedError, ConnectionLostError, SchemaTooNewError } from './errors.js'
+export { ClosedError, ConnectionLostError, SchemaTooNewError, StoreInUseError } from './errors.js'
 export { isConnectionLoss } from './database.js'
 
 /** What {@link openPostgresStore} takes: the database's options and the store's. */
@@ -40,8 +46,8 @@ export type PostgresStore = Awaited<ReturnType<typeof openStore>>
 /**
  * A chord backend over Postgres, ready for `openStore` or `importStore`.
  *
- * `openStore` (and `importStore`) close the backend they are given, so a store opened this way owns its pool: there is
- * nothing else to close.
+ * `openStore` (and `importStore`) close the backend they are given, so a store opened this way owns its connection:
+ * there is nothing else to close.
  */
 export async function postgresBackend(options: PostgresDatabaseOptions): Promise<Backend> {
   return sqliteBackend(await postgresDatabase(options))
@@ -50,7 +56,7 @@ export async function postgresBackend(options: PostgresDatabaseOptions): Promise
 /**
  * Opens a chord store on Postgres: the store's own schema, then chord's `openStore` on top of it.
  *
- * `close` the store (not this package) when the app is done; that closes the backend and with it the pool.
+ * `close` the store (not this package) when the app is done; that closes the backend and with it the connection.
  */
 export async function openPostgresStore(
   options: PostgresStoreOptions,
@@ -63,8 +69,8 @@ export async function openPostgresStore(
       ? await openStore(backend, context)
       : await openStore(backend, context, { outbox: options.outbox })
   } catch (error) {
-    // `openStore` closes the backend on a failure itself (chord's rule 12); closing twice is idempotent, and a pool
-    // left open would keep the process alive.
+    // `openStore` closes the backend on a failure itself (chord's rule 12); closing twice is idempotent, and a
+    // connection left open would keep the process alive.
     await database.close().catch(() => undefined)
     throw error
   }

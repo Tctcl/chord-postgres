@@ -1,6 +1,6 @@
 ---
 title: Options
-description: The connection, pool, schema, pool size and statement timeout every entry point takes, plus pi-durable's owner.
+description: The connection, ownership and timeout options every entry point takes, plus pi-durable's owner.
 sidebar:
   order: 3
 ---
@@ -12,9 +12,12 @@ Every entry point takes the same database options. `postgresStorage` adds `owner
 | Option | Default | What it does |
 | --- | --- | --- |
 | `connection` | — | A `postgres://…` connection string. Exactly one of `connection` and `pool` is required. |
-| `pool` | — | An existing node-postgres `Pool`. It must be dedicated to this adapter (see [Session settings](#session-settings)). |
+| `pool` | — | An existing node-postgres `Pool`. The adapter takes one connection from it and keeps it until `close`, so the pool needs room for one more. |
 | `schema` | `"chord"` | The Postgres schema the store lives in. Created when missing. A plain identifier (`[A-Za-z_][A-Za-z0-9_$]*`). |
-| `poolSize` | `4` | The pool's `max`, when this adapter creates the pool. |
+| `waitForOwnerMs` | `0` | How long to wait for another store to let go of the schema before `StoreInUseError`. `0` refuses at once. |
+| `readOnly` | `false` | Opens the store to look at it beside its owner: takes no ownership, and Postgres refuses every write. The store must exist. |
+| `onConnectionLost` | — | Called once with the `ConnectionLostError` when the connection is lost, also while nothing is running. |
+| `connectionTimeoutMs` | `10000` | How long opening the connection may take, with `connection`; `0` waits forever. A pool brings its own setting. |
 | `statementTimeoutMs` | `30000` | Postgres' `statement_timeout` for this adapter's statements; `0` disables it. A hung commit should fail the store, not hang it. |
 
 Validation happens once, at the door, before a connection is taken:
@@ -22,7 +25,7 @@ Validation happens once, at the door, before a connection is taken:
 - neither `connection` nor `pool` → `TypeError`
 - both → `TypeError`
 - a `schema` that is not a plain identifier → `TypeError`, naming the value
-- `poolSize` below 1, or `statementTimeoutMs` below 0, or either not an integer → `RangeError`
+- `statementTimeoutMs`, `waitForOwnerMs` or `connectionTimeoutMs` below 0, or not an integer → `RangeError`
 
 ## Store options
 
@@ -48,25 +51,32 @@ pi-durable's `StoreStorage.open(store, owner, context)` once per owner.
 
 ## Session settings
 
-For every connection it uses, the adapter runs:
+The adapter sets up its one connection when it opens:
 
 ```sql
-SET search_path TO "<schema>"
-SET statement_timeout = <statementTimeoutMs>   -- only when the timeout is not 0
+SET search_path TO "<schema>";
+SET statement_timeout = <statementTimeoutMs>;
+SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3;
+SET tcp_user_timeout = 60000;
+SET idle_session_timeout = 0;
+SET default_transaction_read_only = on;  -- only with readOnly
 ```
 
-Both are `SET` on the session, in one round trip, and they are remembered per connection so they are not re-issued for
-every statement.
+`search_path` is what makes chord's unqualified table names land in the adapter's schema. The TCP timeouts let the server
+notice within about a minute and a half that the owner's host is gone, and `idle_session_timeout` keeps a server-wide limit from
+ending a quiet store.
 
-`search_path` is what makes chord's unqualified table names land in the adapter's schema, so it is not optional — and it
-is why a `pool` you pass in must be this adapter's alone. With a connection string the adapter creates (and closes) its
-own pool, so this is only a concern for a borrowed one.
+A connection that came from your `pool` is destroyed on `close` instead of handed back, so none of this reaches your own
+queries.
+
+## TLS
+
+TLS follows node-postgres: put `sslmode` in the connection string, or configure `ssl` on a `Pool` and pass that in when
+you need your own certificate authority.
 
 ## Scaling
 
-- One store per schema. Several `openPostgresStore` calls on one schema serialise through the advisory lock and do not
-  corrupt rows, but each store keeps its own in-memory `lastSeq` and id allocator, so their metadata row is
-  last-writer-wins. Open several storages on one store instead.
-- One process, one pool: the pool size is the concurrency this adapter will use, and the queue serialises above it. A
-  larger pool does not make a single store faster, because a transaction holds the queue for its whole callback.
+- One store per schema, and one owner per store. Run several agents in one store by opening several storages on it, or
+  give each its own schema: schemas do not affect each other.
+- One store uses one connection and runs one statement at a time, so budget one Postgres connection per open store.
 - The default schema is `chord`, not `public`, so a store never shares a namespace with an application's tables.

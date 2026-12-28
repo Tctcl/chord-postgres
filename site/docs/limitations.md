@@ -20,12 +20,25 @@ a rule and a case behind them.
 
 ## One writer per store
 
-chord assumes one writer per session: two `openPostgresStore` calls on one schema do not corrupt each other's rows (the
-advisory lock serialises them), but their in-memory `lastSeq`/id-allocator state is each store's own, so their metadata
-row is last-writer-wins.
+A schema has one owner at a time. A second store is refused with `StoreInUseError`, because each keeps its last seq and
+its id allocator in memory and they would hand out the same ids. This package does not make a Harness multi-writer.
 
-Use one store per schema, and open several *storages* on it instead (`StoreStorage.open(store, owner, context)` from
-`@earendil-works/pi-durable/storage/store`).
+- **Several agents or owners in one process:** open several *storages* on one store (`StoreStorage.open(store, owner,
+  context)` from `@earendil-works/pi-durable/storage/store`).
+- **A second process that only looks:** open it with `readOnly: true`.
+- **Rolling deploys:** a new instance cannot open the store before the old one has closed it. Stop the old one first
+  (`strategy: Recreate` in Kubernetes) and give the new one a `waitForOwnerMs`. A deploy that keeps the old instance
+  until the new one is healthy waits for itself.
+
+A process still running chord-postgres 0.6 or older does not know the owner lock and is not refused. Stop those first when
+you upgrade.
+
+## A direct connection or a session pool
+
+The owner lock belongs to a Postgres session. A transaction pooler (PgBouncer with `pool_mode = transaction`, Neon's
+`-pooler` host, Supabase's port 6543) moves clients between sessions and cannot be used. Connect directly or through a
+pooler in session mode. The adapter detects the wrong kind once a transaction reaches another session, and stops before
+it writes.
 
 ## The server encoding must be UTF-8
 
@@ -71,7 +84,7 @@ the type guards are structural, so a mismatched major can compile and still beha
 
 - No migration tool of its own: the store's schema evolves through chord's `evolveTable`, and this package adds nothing
   on top of it.
-- No pooling beyond one `pg` pool per database object, and no read replicas.
+- No connection pooling: one connection per open store. No read replicas.
 - No listener/notification support, no logical replication hooks.
 - No claim about Postgres 15 or older. The suites run on 16 through 19, so that range is what is tested; anything
   below it is unverified rather than forbidden.

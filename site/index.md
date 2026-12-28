@@ -21,8 +21,8 @@ to Postgres. A mis-translated statement writes the wrong row; a refused one fail
 
 The contract is also a queue: chord requires an adapter to serialise unrelated operations and other transactions until a
 transaction finishes, because the store hands out raw reads and advances its in-memory `lastSeq` only after `COMMIT`.
-SQLite serialises everything on one connection; this adapter does it with a queue, and each transaction additionally
-takes an advisory lock on the schema, since a Postgres `BEGIN` gives no writer lock the way `BEGIN IMMEDIATE` does.
+This adapter does it with one connection and a queue. The same connection holds a lock on the schema, so a second store
+is refused instead of handing out the same ids.
 
 ## Install
 
@@ -45,8 +45,8 @@ const storage = await postgresStorage({ connection: process.env.DATABASE_URL, ow
 const harness = await Harness.open(storage, { registry, models }, context)
 ```
 
-That is the whole setup. `storage.close(context)` (which `harness.close(context)` calls) closes the store and the pool
-with it.
+That is the whole setup. `storage.close(context)` (which `harness.close(context)` calls) closes the store and the
+connection with it.
 
 ## chord
 
@@ -55,14 +55,14 @@ import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { openStore, defineTable, int, str } from '@earendil-works/chord'
 
-// the common case: a store, closed once, owning its pool
+// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
 
 // or wire chord yourself
 const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` and `importStore` close the backend they are given, so a store opened this way owns its pool: `store.close`
+`openStore` and `importStore` close the backend they are given, so a store opened this way owns its connection: `store.close`
 is all there is to do. `postgresDatabase(options)` is the third door, for a host that wants the raw `SqliteDatabase`.
 
 ## Compatibility
@@ -83,8 +83,7 @@ test, runs on 19.
 
 - The dialect layer is verified against chord 1.12.0's SQL, not against arbitrary SQLite. A chord release that emits a
   new construct makes this package throw until the construct is translated.
-- One store per schema. Several stores over one schema do not corrupt each other's rows, but their metadata row is
-  last-writer-wins; open several storages on one store instead.
+- One owner per schema. A second store is refused with `StoreInUseError`; a second process can look on with `readOnly`.
 - The database's server encoding must be UTF-8, because chord's text comparison is code-point order and `COLLATE "C"` is
   what reproduces it.
 - A lost connection is permanent for that database object. It latches and you open a new one.
@@ -96,7 +95,7 @@ The full list is on [limitations](./docs/limitations/).
 - [Getting started](./docs/getting-started/) — install, pi-durable, chord, closing
 - [API](./docs/api/) — every export, both entry points
 - [Options](./docs/options/) — connection, pool, schema, timeouts, owner
-- [How it works](./docs/how-it-works/) — the queue, the writer lock, the latch, the schema version guard
+- [How it works](./docs/how-it-works/) — the owner lock, the queue, the latch, the schema version guard
 - [The SQL dialect layer](./docs/dialect/) — every construct translated, and every one refused
 - [Compatibility and maintenance](./docs/compatibility-and-maintenance/) — what is pinned and why
 - [Limitations](./docs/limitations/) — what it does not do yet
