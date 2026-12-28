@@ -24,7 +24,7 @@ chords SQL ist für SQLites Typ- und Vergleichsregeln geschrieben. Die mit sicht
 | `json(...)`-Spalten sind `TEXT` | `text`, unverändert | chord serialisiert und parst das JSON selbst; eine `jsonb`-Spalte würde ein geparstes Objekt zurückgeben und den Codec brechen. |
 | `INSERT OR REPLACE` | `INSERT … ON CONFLICT (key) DO UPDATE` | Postgres rät kein Konflikt-Ziel, der Primärschlüssel wird also aus dem Katalog gelesen, einmal pro Tabelle. |
 | skalares `max(a, b)` ist `NULL`, wenn ein Argument `NULL` ist | `CASE WHEN … IS NULL … ELSE GREATEST(a, b) END` | Postgres' `GREATEST` ignoriert `NULL`s, was einen gelöschten Wert in einen Wert verwandeln würde. |
-| `PRAGMA encoding` | `SELECT 'UTF-8' AS encoding` | Postgres speichert gültiges UTF-8 oder weist den Wert zurück. |
+| `PRAGMA encoding` | `SELECT 'UTF-8' AS encoding` | Der Adapter prüft beim Öffnen das echte Encoding des Servers und lehnt alles außer UTF-8 ab. |
 | `sqlite_master` | eine View gleichen Namens über `pg_catalog` | chords Import fragt sie, ob der Store schon existiert. |
 | DDL innerhalb einer Transaktion | unverändert | Postgres-DDL ist transaktional, die Migrationen von `evolveTable` committen oder rollen also mit ihrem Commit zurück. |
 
@@ -80,12 +80,13 @@ Neuverbindung könnte also eine ID herausgeben, die eine verlorene Transaktion s
 normalerweise für dich neu verbinden; dieser Adapter rastet stattdessen ein. `close()` funktioniert immer, und so kommst
 du wieder heraus.
 
-Der Adapter bemerkt eine verlorene Verbindung auf drei Wegen:
+Der Adapter bemerkt eine verlorene Verbindung auf vier Wegen:
 
 1. ein Statement scheitert mit einem Fehler aus der Verbindungsklasse (SQLSTATE `08xxx`, `57P0x`) oder einem
    Socket-Errno;
 2. der Pool meldet den Tod einer idle Verbindung (`'error'` am Pool, das `pg` ausgibt, wenn kein Aufruf wartet);
-3. ein Rollback scheitert.
+3. die Verbindung stirbt, während sie vergeben ist, zwischen zwei Statements einer Transaktion (`'error'` am Client);
+4. ein Rollback scheitert.
 
 `isConnectionLoss(error)` ist diese Einordnung, exportiert, damit ein Host dieselbe Regel anwenden kann. Der Test, der
 den Latch beweist, tötet das eigene Backend des Adapters mit `pg_terminate_backend`; er injiziert den echten Fehler,

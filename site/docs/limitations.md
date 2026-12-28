@@ -30,7 +30,7 @@ Use one store per schema, and open several *storages* on it instead (`StoreStora
 ## The server encoding must be UTF-8
 
 A database whose server encoding is not UTF-8 cannot be used: the `COLLATE "C"` order that chord depends on would not
-match its code-point comparison. Postgres' default (`UTF8`) is fine, and the store's own open fails on anything else
+match its code-point comparison. Postgres' default (`UTF8`) is fine, and opening a database with any other encoding fails
 rather than running with a comparison order it cannot honour.
 
 ## `COLLATE "C"` is per column

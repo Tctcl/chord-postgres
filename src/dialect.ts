@@ -147,7 +147,7 @@ export const CONSTRUCTS: readonly {
   },
   {
     construct: '`PRAGMA encoding`',
-    becomes: '`SELECT \'UTF-8\' AS encoding` — Postgres stores valid UTF-8 or rejects the value',
+    becomes: '`SELECT \'UTF-8\' AS encoding` — the server encoding was checked at open',
     where: '`store/schema.js` (`applyStoreSchema`)',
   },
   {
@@ -350,7 +350,7 @@ export async function translate(sql: string, params: readonly SqliteValue[], loo
       throw new UnsupportedSqlError(sql, `the PRAGMA ${String(name)}${String(rest).trim()} has no Postgres meaning`)
     }
     if (params.length > 0) throw new UnsupportedSqlError(sql, 'a PRAGMA takes no bindings')
-    // Postgres stores valid UTF-8 or rejects the value, so the encoding is UTF-8 by construction.
+    // `PostgresDatabase` refused any other server encoding when it opened, so the answer is known.
     return { text: "SELECT 'UTF-8' AS encoding", params: [] }
   }
 
