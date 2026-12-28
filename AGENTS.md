@@ -47,10 +47,10 @@ docs/dialect.md       the construct table, the refusals, and the two non-textual
 docs/port-chord-*.md  one note per chord release: what moved and what it cost
 examples/pi-durable/  a runnable chat on Docker Postgres; the smoke test runs it too
 scripts/              package-smoke.mjs: pack, install, commit one entry through pi-durable, run the example
-site/                 the tctcl.de pages: project.json, index.md, docs/** (not published to npm)
+site/                 the tctcl.dev pages: project.json, index.md, docs/** (not published to npm)
 ```
 
-The pages on tctcl.de come from `site/`; contract:
+The pages on tctcl.dev come from `site/`; contract:
 <https://github.com/Tctcl/tctcl.de/blob/main/docs/project-contract.md>. They render on the site and are never part of the
 npm package: `package.json`'s `files` list does not include `site/`, keep it that way.
 
@@ -88,10 +88,11 @@ container CONTRIBUTING.md starts (`docker start chord-postgres-test` brings it b
   abstractions in anticipation of needs that do not exist yet.
 - **Explicit over clever.** Readable failure beats clever success.
 - **Fail loudly at the edges, trust inside.** Validate options once, at the door (`resolve()` in `src/database.ts`).
-- **Errors are part of the API.** Every exported error is documented in the README or its own doc comment.
+- **Errors are part of the API.** Every exported error is documented in `site/docs/api.md` and its own doc comment.
 - **Comments explain why.** `// Postgres aborts the transaction on any error; SQLite does not` is useful. `// increment`
   is noise.
-- **Docs move with code.** A new construct, option or export means the README and `docs/dialect.md` in the same change.
+- **Docs move with code.** A new option or export means `site/docs` and `site/de/docs` in the same change, a new construct
+  `docs/dialect.md` too. The README keeps to the quick start, the limits and the options; internals go into the docs.
 
 ## The dialect layer's rules
 
@@ -146,7 +147,8 @@ comparison daily and opens the issue; Renovate opens the pull request that moves
    `pnpm-workspace.yaml`, and the three versions in `examples/pi-durable/package.json`, which
    `scripts/package-smoke.mjs` installs too.
 3. Move the prose. `git grep -nF '<old version>' -- . ':!CHANGELOG.md' ':!pnpm-lock.yaml' ':!docs/port-*'` lists it: this
-   file, the README, and `site/` in English **and** German. Add a row to each compatibility table; keep the old rows.
+   file, the README, and `site/` in English **and** German. Add a row to each compatibility table in `site/`; keep the
+   old rows. The README's table shows the current release only.
 4. A new peer range is breaking for users. Title the pull request `feat(deps)!: support chord and pi-durable <x.y>` and
    end the squash commit with a `BREAKING CHANGE:` footer, which bumps the minor version before 1.0.0.
 5. Say so in that footer when the new release changes the stored schema so that the old one refuses the database.

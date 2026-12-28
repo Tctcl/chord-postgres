@@ -29,7 +29,7 @@ Vier Regeln bestimmen das Modul:
 
 ## Die Konstrukte
 
-Wo die Spalte `where` eine Datei aus chord zitiert, ist es `dist/` von chord 1.8.0.
+Wo die Spalte `where` eine Datei aus chord zitiert, ist es `dist/` von chord 1.12.0.
 
 | # | SQLite-Konstrukt | Wird zu | Wo chord es erzeugt |
 | --- | --- | --- | --- |

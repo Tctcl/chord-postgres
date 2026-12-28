@@ -128,7 +128,8 @@ checklist: diff chord's SQL-emitting files, re-check the construct table, diff t
 
 - Fill in [the template](.github/PULL_REQUEST_TEMPLATE.md): what changed, why, and how it was verified. "It should work"
   is not verification.
-- Update documentation in the same change. A new option, export or construct means the README and `docs/dialect.md`.
+- Update documentation in the same change. A new option or export means `site/docs` and `site/de/docs`, a new
+  construct `docs/dialect.md` too.
 - Never commit secrets or connection strings. `.env`, `.env.*` are ignored.
 - Keep `pnpm-lock.yaml` generated. Add dependencies with `pnpm add`, never by hand-editing manifests.
 

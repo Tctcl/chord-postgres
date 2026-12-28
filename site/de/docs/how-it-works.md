@@ -162,6 +162,12 @@ Gemessen mit `test/statement-budget.test.ts` gegen Postgres 18 auf localhost:
 Der Aufwand ist konstant: drei Statements pro Transaktion plus eines pro geschriebener Zeile. Nichts fragt den Katalog
 pro Statement, und kein Statement versteckt sich hinter einem Savepoint.
 
+## Warum `pg`
+
+`pg` (node-postgres) ist der Standardtreiber für Postgres in Node, und die meisten Werkzeuge rund um Postgres in Node
+setzen darauf. Sein `types`-Hook pro Query macht aus Postgres' `int8` eine JavaScript-Zahl, ohne einen globalen Parser in
+deinem Prozess zu verändern.
+
 ## Dateien
 
 - [`src/database.ts`](https://github.com/Tctcl/chord-postgres/blob/main/src/database.ts) – die Schnittstelle,

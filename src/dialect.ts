@@ -52,7 +52,7 @@ export interface Translated {
 /**
  * Every SQLite construct the store's SQL generator uses, what it becomes here, and where in chord it comes from.
  *
- * The `where` column cites chord 1.8.0's `dist/`; `docs/port-chord-<version>.md` re-checks this table against every
+ * The `where` column cites chord 1.12.0's `dist/`; `docs/port-chord-<version>.md` re-checks this table against every
  * chord release, which is the package's stated maintenance contract.
  */
 export const CONSTRUCTS: readonly {

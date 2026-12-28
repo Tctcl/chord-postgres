@@ -21,7 +21,7 @@ Four rules govern the module:
 
 ## The constructs
 
-Where the `where` column cites a chord file, it is chord 1.8.0's `dist/`.
+Where the `where` column cites a chord file, it is chord 1.12.0's `dist/`.
 
 | # | SQLite construct | Becomes | Where chord emits it |
 | --- | --- | --- | --- |

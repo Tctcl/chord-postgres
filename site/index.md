@@ -1,75 +1,59 @@
 ---
 title: chord-postgres
-description: A PostgreSQL backend for chord's store, so chord apps and pi-durable run on Postgres.
+description: Postgres storage for pi-durable and chord. Keep your agents' conversations, tasks and state in your own database.
 ---
 
-chord-postgres supplies chord's store with a PostgreSQL backend. chord runs its store on any `SqliteDatabase` — five
-async SQL methods plus `transaction` and `close`, which is how its Cloudflare Durable Object backend plugs in too — and
-this package supplies that interface over [node-postgres](https://node-postgres.com), in one contained SQL dialect
-layer.
-
-On top of it, chord apps get their declared tables, the documents engine, the outbox and `export`/`import` on Postgres,
-and pi-durable gets a `Storage` in one call (`chord-postgres/pi-durable`), because pi-durable's own `StoreStorage` is a
-`Storage` over a chord store — nothing in pi-durable changes.
-
-## Why this shape
-
-chord's store speaks SQLite's dialect through a small executor interface, so the seam between chord and this package is
-SQL. That makes the translation explicit and testable: `src/dialect.ts` translates the exact statements chord 1.12.0
-generates, every construct is listed in the reference, and anything it does not recognise throws instead of being sent
-to Postgres. A mis-translated statement writes the wrong row; a refused one fails a test.
-
-The contract is also a queue: chord requires an adapter to serialise unrelated operations and other transactions until a
-transaction finishes, because the store hands out raw reads and advances its in-memory `lastSeq` only after `COMMIT`.
-This adapter does it with one connection and a queue. The same connection holds a lock on the schema, so a second store
-is refused instead of handing out the same ids.
+chord-postgres keeps the conversations, tasks and state of your pi-durable agents in Postgres, the database you already
+run, back up and monitor. You do not have to write a storage adapter. chord apps without pi-durable get the same.
 
 ## Install
 
 ```bash
-pnpm add chord-postgres @earendil-works/chord @earendil-works/pi-durable
-# npm install chord-postgres @earendil-works/chord @earendil-works/pi-durable
+npm install chord-postgres @earendil-works/chord @earendil-works/pi-durable
 ```
 
-pi-durable is optional: the root entry needs only chord, and only the `chord-postgres/pi-durable` subpath imports
-pi-durable.
-
-## pi-durable in one call
+## Use it with pi-durable
 
 ```ts
-import { postgresStorage } from 'chord-postgres/pi-durable'
-import { Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import { Harness } from '@earendil-works/pi-durable'
+import { postgresStorage } from 'chord-postgres/pi-durable'
 
 const storage = await postgresStorage({ connection: process.env.DATABASE_URL, owner: 'my-app' }, context)
 const harness = await Harness.open(storage, { registry, models }, context)
+harness.resume()
 ```
 
-That is the whole setup. `storage.close(context)` (which `harness.close(context)` calls) closes the store and the
-connection with it.
+That is the whole setup. The tables are created on the first start, and `harness.close(context)` closes the connection
+too. The [example](https://github.com/Tctcl/chord-postgres/tree/main/examples/pi-durable) runs with Docker and needs no
+API key.
 
-## chord
+## Use it with chord
 
 ```ts
-import { postgresBackend, openPostgresStore } from 'chord-postgres'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { openStore, defineTable, int, str } from '@earendil-works/chord'
+import { openPostgresStore } from 'chord-postgres'
 
-// the common case: a store, closed once, owning its connection
 const store = await openPostgresStore({ connection: process.env.DATABASE_URL }, context)
-
-// or wire chord yourself
-const store2 = await openStore(await postgresBackend({ connection: process.env.DATABASE_URL }), context)
 ```
 
-`openStore` and `importStore` close the backend they are given, so a store opened this way owns its connection: `store.close`
-is all there is to do. `postgresDatabase(options)` is the third door, for a host that wants the raw `SqliteDatabase`.
+pi-durable is optional here: only `chord-postgres/pi-durable` imports it.
+
+## Before you use it in production
+
+- **One process writes to a store at a time.** A second one gets `StoreInUseError`; it can look on with `readOnly`.
+- **Deploys stop the old process first.** The new one waits for it with `waitForOwnerMs`.
+- **A lost connection is final for that store.** Close it and open it again, as in the
+  [recovery recipe](./docs/recovery/).
+- **Connect directly or through a session pooler**, not through PgBouncer in transaction mode.
+
+The full list is on [Limitations](./docs/limitations/).
 
 ## Compatibility
 
 | `chord-postgres` | `@earendil-works/chord` | `@earendil-works/pi-durable` | Postgres | Node |
 | --- | --- | --- | --- | --- |
-| 0.6.x | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
+| 0.6.x and later | `~1.12.0` | `~1.12.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.5.x | `~1.11.0` | `~1.11.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.4.x | `~1.10.0` | `~1.10.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
 | 0.3.x | `~1.9.0` | `~1.9.0` (optional) | 16 … 19 (all tested in CI) | ≥ 22.19 |
@@ -78,17 +62,6 @@ is all there is to do. `postgresDatabase(options)` is the third door, for a host
 
 Every pull request runs the suites against Postgres 16, 17, 18 and 19; the full pipeline, including the package smoke
 test, runs on 19.
-
-## What it does not do
-
-- The dialect layer is verified against chord 1.12.0's SQL, not against arbitrary SQLite. A chord release that emits a
-  new construct makes this package throw until the construct is translated.
-- One owner per schema. A second store is refused with `StoreInUseError`; a second process can look on with `readOnly`.
-- The database's server encoding must be UTF-8, because chord's text comparison is code-point order and `COLLATE "C"` is
-  what reproduces it.
-- A lost connection is permanent for that database object. It latches and you open a new one.
-
-The full list is on [limitations](./docs/limitations/).
 
 ## Docs
 
